@@ -29,34 +29,28 @@ const player = {
   animTime: 0,
 };
 
-// Frozen bookshelves (solid obstacles)
+// Level 1: Frozen Archive — simple beginner library layout
 const bookshelves = [
-  { x: 250, y: 120, w: 110, h: 36, label: "Glacial Tomes" },
-  { x: 440, y: 120, w: 110, h: 36, label: "Star Charts" },
-  { x: 250, y: 240, w: 110, h: 36, label: "Frost Lore" },
-  { x: 440, y: 240, w: 110, h: 36, label: "Astrolabes" },
-  { x: 345, y: 360, w: 110, h: 36, label: "Ancient Scrolls" },
+  { x: 280, y: 150, w: 100, h: 34, label: "Glacial Tomes" },
+  { x: 450, y: 150, w: 100, h: 34, label: "Star Charts" },
+  { x: 365, y: 340, w: 100, h: 34, label: "Frost Lore" },
 ];
 
-// Record rooms (left and right alcoves)
+// Record room (beginner drop-off zone)
 const recordRooms = [
-  { x: 44, y: 90, w: 150, h: 190, name: "Record Room A" },
-  { x: 606, y: 90, w: 150, h: 190, name: "Record Room B" },
+  { x: 44, y: 120, w: 150, h: 190, name: "Record Room A" },
 ];
 
-// Designated collection points inside the record rooms
+// Designated collection point
 const collectionPoints = [
-  { x: 119, y: 193, radius: 34, name: "Drop-off A" },
-  { x: 681, y: 193, radius: 34, name: "Drop-off B" },
+  { x: 119, y: 223, radius: 34, name: "Drop-off A" },
 ];
 
-// Collectible library records
+// Easy record collection objectives (3 records)
 const records = [
-  { id: 1, x: 400, y: 190, color: "#56d4dd", state: "available" },
-  { id: 2, x: 200, y: 420, color: "#d2a8ff", state: "available" },
-  { id: 3, x: 600, y: 420, color: "#e3b341", state: "available" },
-  { id: 4, x: 400, y: 480, color: "#f78166", state: "available" },
-  { id: 5, x: 150, y: 310, color: "#79c0ff", state: "available" },
+  { id: 1, x: 415, y: 115, color: "#56d4dd", state: "available" },
+  { id: 2, x: 415, y: 260, color: "#d2a8ff", state: "available" },
+  { id: 3, x: 240, y: 420, color: "#e3b341", state: "available" },
 ];
 
 let deliveredCount = 0;
@@ -64,11 +58,8 @@ let deliveredCount = 0;
 // Melting ice tiles (48x48 grid-aligned)
 // States: "solid" -> "cracking" -> "melted" -> "refreezing" -> "solid"
 const meltingTiles = [
-  { x: 316, y: 180, size: 48, state: "solid", timer: 0, phase: 0 },
-  { x: 436, y: 180, size: 48, state: "cracking", timer: 2.0, phase: 1.1 },
-  { x: 220, y: 316, size: 48, state: "solid", timer: 0, phase: 2.2 },
-  { x: 532, y: 316, size: 48, state: "solid", timer: 0, phase: 0.7 },
-  { x: 376, y: 420, size: 48, state: "solid", timer: 0, phase: 1.8 },
+  { x: 316, y: 230, size: 48, state: "solid", timer: 0, phase: 0 },
+  { x: 460, y: 230, size: 48, state: "solid", timer: 0, phase: 1.1 },
 ];
 
 // Glowing ice crystals
@@ -105,62 +96,27 @@ const SIGN_LIFETIME = 20; // seconds
 const MAX_SIGNS = 5;
 
 let currentLevel = 1;
+let currentLevelName = "Frozen Archive";
 let timeRemaining = 90; // seconds countdown timer
 
-// Moving library agents patrolling predefined paths
+// Level 1: One moving library agent patrolling a simple loop
 const libraryAgents = [
   {
     name: "Archivist",
     color: "#56d4dd",
-    x: 215,
-    y: 95,
+    x: 225,
+    y: 115,
     radius: 13,
-    speed: 95,
+    speed: 90,
     turnSpeed: 6,
     angle: 0,
     animTime: 0,
     waypointIndex: 1,
     path: [
-      { x: 215, y: 95 },
-      { x: 585, y: 95 },
-      { x: 585, y: 295 },
-      { x: 215, y: 295 },
-    ],
-  },
-  {
-    name: "Scribe",
-    color: "#d2a8ff",
-    x: 115,
-    y: 310,
-    radius: 13,
-    speed: 85,
-    turnSpeed: 5.5,
-    angle: 0,
-    animTime: 1.2,
-    waypointIndex: 1,
-    path: [
-      { x: 115, y: 310 },
-      { x: 115, y: 500 },
-      { x: 310, y: 500 },
-      { x: 310, y: 310 },
-    ],
-  },
-  {
-    name: "Keeper",
-    color: "#e3b341",
-    x: 685,
-    y: 310,
-    radius: 13,
-    speed: 90,
-    turnSpeed: 6,
-    angle: Math.PI,
-    animTime: 2.4,
-    waypointIndex: 1,
-    path: [
-      { x: 685, y: 310 },
-      { x: 490, y: 310 },
-      { x: 490, y: 500 },
-      { x: 685, y: 500 },
+      { x: 225, y: 115 },
+      { x: 585, y: 115 },
+      { x: 585, y: 270 },
+      { x: 225, y: 270 },
     ],
   },
 ];
@@ -1031,19 +987,19 @@ function drawHUD() {
 
   // Row 1: Level, Timer, Records, Remaining Signs, Floor Condition
   ctx.fillStyle = "#e6edf3";
-  ctx.fillText(`Level ${currentLevel}`, 48, 53);
+  ctx.fillText(`Lv ${currentLevel}: ${currentLevelName}`, 48, 53);
 
   ctx.fillStyle = timeRemaining <= 15 ? "#f85149" : "#79c0ff";
-  ctx.fillText(`Time: ${mins}:${secs}`, 128, 53);
+  ctx.fillText(`Time: ${mins}:${secs}`, 210, 53);
 
   ctx.fillStyle = "#56d4dd";
-  ctx.fillText(`Records: ${deliveredCount}/${records.length}`, 235, 53);
+  ctx.fillText(`Records: ${deliveredCount}/${records.length}`, 305, 53);
 
   ctx.fillStyle = "#d2a8ff";
-  ctx.fillText(`Signs Left: ${remainingSigns}/${MAX_SIGNS}`, 365, 53);
+  ctx.fillText(`Signs: ${remainingSigns}/${MAX_SIGNS}`, 420, 53);
 
   ctx.fillStyle = floor.color;
-  ctx.fillText(`Floor: ${floor.label}`, 505, 53);
+  ctx.fillText(`Floor: ${floor.label}`, 535, 53);
 
   // Row 2: Objective
   ctx.fillStyle = deliveredCount >= records.length ? "#56d4dd" : "#a5d6ff";

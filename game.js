@@ -102,6 +102,10 @@ const SIGN_DIRECTIONS = [
 const signs = [];
 const SIGN_RADIUS = 18;
 const SIGN_LIFETIME = 20; // seconds
+const MAX_SIGNS = 5;
+
+let currentLevel = 1;
+let timeRemaining = 90; // seconds countdown timer
 
 // Moving library agents patrolling predefined paths
 const libraryAgents = [
@@ -265,6 +269,10 @@ function handleSignClick(x, y) {
     ) {
       return;
     }
+  }
+
+  if (signs.length >= MAX_SIGNS) {
+    return;
   }
 
   signs.push({
@@ -477,6 +485,9 @@ function updateLibraryAgents(dt) {
  */
 function update(dt) {
   elapsedTime += dt;
+  if (timeRemaining > 0 && deliveredCount < records.length) {
+    timeRemaining = Math.max(0, timeRemaining - dt);
+  }
 
   let dx = 0;
   let dy = 0;
@@ -988,6 +999,60 @@ function drawPlayerAndReticle() {
   ctx.restore();
 }
 
+function getFloorCondition() {
+  const hasMelted = meltingTiles.some((t) => t.state === "melted");
+  if (hasMelted) return { label: "Hazardous", color: "#f85149" };
+  const hasCracking = meltingTiles.some((t) => t.state === "cracking");
+  if (hasCracking) return { label: "Cracking", color: "#e3b341" };
+  return { label: "Stable", color: "#56d4dd" };
+}
+
+function drawHUD() {
+  const remainingSigns = Math.max(0, MAX_SIGNS - signs.length);
+  const mins = Math.floor(timeRemaining / 60);
+  const secs = Math.floor(timeRemaining % 60)
+    .toString()
+    .padStart(2, "0");
+  const floor = getFloorCondition();
+  const objectiveText =
+    deliveredCount >= records.length
+      ? "Objective: All records delivered!"
+      : `Objective: Route agents to deliver records (${deliveredCount}/${records.length})`;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(13, 17, 23, 0.82)";
+  ctx.strokeStyle = "rgba(121, 192, 255, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.fillRect(36, 34, LOGICAL_WIDTH - 72, 46);
+  ctx.strokeRect(36, 34, LOGICAL_WIDTH - 72, 46);
+
+  ctx.font = "600 13px system-ui, sans-serif";
+  ctx.textAlign = "left";
+
+  // Row 1: Level, Timer, Records, Remaining Signs, Floor Condition
+  ctx.fillStyle = "#e6edf3";
+  ctx.fillText(`Level ${currentLevel}`, 48, 53);
+
+  ctx.fillStyle = timeRemaining <= 15 ? "#f85149" : "#79c0ff";
+  ctx.fillText(`Time: ${mins}:${secs}`, 128, 53);
+
+  ctx.fillStyle = "#56d4dd";
+  ctx.fillText(`Records: ${deliveredCount}/${records.length}`, 235, 53);
+
+  ctx.fillStyle = "#d2a8ff";
+  ctx.fillText(`Signs Left: ${remainingSigns}/${MAX_SIGNS}`, 365, 53);
+
+  ctx.fillStyle = floor.color;
+  ctx.fillText(`Floor: ${floor.label}`, 505, 53);
+
+  // Row 2: Objective
+  ctx.fillStyle = deliveredCount >= records.length ? "#56d4dd" : "#a5d6ff";
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.fillText(objectiveText, 48, 72);
+
+  ctx.restore();
+}
+
 /**
  * Render the current frame to the canvas.
  */
@@ -1006,19 +1071,7 @@ function render() {
   drawRecords();
   drawPlayerAndReticle();
   drawSnow();
-
-  // HUD
-  ctx.fillStyle = "#e6edf3";
-  ctx.font = "600 14px system-ui, sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText(
-    `Ice Library — Phase 9 (${player.state}) | Signs: ${signs.length} | Records: ${deliveredCount}/${records.length}`,
-    40,
-    52
-  );
-  ctx.fillStyle = "#a5d6ff";
-  ctx.font = "12px system-ui, sans-serif";
-  ctx.fillText("Move: WASD/Arrows | Left-Click: Place/Rotate Sign | Right-Click: Remove Sign", 40, 70);
+  drawHUD();
 }
 
 /**

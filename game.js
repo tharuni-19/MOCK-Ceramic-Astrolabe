@@ -93,7 +93,7 @@ const SIGN_DIRECTIONS = [
 const signs = [];
 const SIGN_RADIUS = 18;
 const SIGN_LIFETIME = 20; // seconds
-const MAX_SIGNS = 5;
+let maxSigns = 5;
 
 let currentLevel = 1;
 let currentLevelName = "Frozen Archive";
@@ -105,6 +105,7 @@ let timeBonus = 0;
 
 const nextLevelBtn = { x: 310, y: 390, w: 180, h: 44 };
 const victoryParticles = [];
+const movingBlockers = [];
 
 // Level 1: One moving library agent patrolling a simple loop
 const libraryAgents = [
@@ -248,7 +249,7 @@ function handleSignClick(x, y) {
     }
   }
 
-  if (signs.length >= MAX_SIGNS) {
+  if (signs.length >= maxSigns) {
     return;
   }
 
@@ -344,6 +345,17 @@ function isPositionBlocked(x, y, radius) {
       if (dx * dx + dy * dy < radius * radius) {
         return true;
       }
+    }
+  }
+
+  // Moving blockers (Level 2+)
+  for (const blocker of movingBlockers) {
+    const closestX = Math.max(blocker.x, Math.min(x, blocker.x + blocker.w));
+    const closestY = Math.max(blocker.y, Math.min(y, blocker.y + blocker.h));
+    const dx = x - closestX;
+    const dy = y - closestY;
+    if (dx * dx + dy * dy < radius * radius) {
+      return true;
     }
   }
 
@@ -481,7 +493,6 @@ function triggerVictory() {
 
 function startLevel(levelNum) {
   currentLevel = levelNum;
-  currentLevelName = levelNum === 1 ? "Frozen Archive" : "Crystal Vault";
   gameState = "playing";
   timeRemaining = 90;
   deliveredCount = 0;
@@ -491,24 +502,166 @@ function startLevel(levelNum) {
   player.x = LOGICAL_WIDTH / 2;
   player.y = LOGICAL_HEIGHT - 90;
 
-  // Reset records
-  records.forEach((rec, i) => {
-    rec.state = "available";
-    const positions = [
-      { x: 415, y: 115 },
-      { x: 415, y: 260 },
-      { x: 240, y: 420 },
-    ];
-    rec.x = positions[i].x;
-    rec.y = positions[i].y;
-  });
+  if (levelNum === 1) {
+    currentLevelName = "Frozen Archive";
+    maxSigns = 5;
 
-  // Reset agent
-  libraryAgents[0].x = 225;
-  libraryAgents[0].y = 115;
-  libraryAgents[0].waypointIndex = 1;
-  libraryAgents[0].carryingRecord = null;
-  libraryAgents[0].overrideTimer = 0;
+    bookshelves.length = 0;
+    bookshelves.push(
+      { x: 280, y: 150, w: 100, h: 34, label: "Glacial Tomes" },
+      { x: 450, y: 150, w: 100, h: 34, label: "Star Charts" },
+      { x: 365, y: 340, w: 100, h: 34, label: "Frost Lore" }
+    );
+
+    recordRooms.length = 0;
+    recordRooms.push({ x: 44, y: 120, w: 150, h: 190, name: "Record Room A" });
+
+    collectionPoints.length = 0;
+    collectionPoints.push({ x: 119, y: 223, radius: 34, name: "Drop-off A" });
+
+    records.length = 0;
+    records.push(
+      { id: 1, x: 415, y: 115, color: "#56d4dd", state: "available" },
+      { id: 2, x: 415, y: 260, color: "#d2a8ff", state: "available" },
+      { id: 3, x: 240, y: 420, color: "#e3b341", state: "available" }
+    );
+
+    meltingTiles.length = 0;
+    meltingTiles.push(
+      { x: 316, y: 230, size: 48, state: "solid", timer: 0, phase: 0 },
+      { x: 460, y: 230, size: 48, state: "solid", timer: 0, phase: 1.1 }
+    );
+
+    movingBlockers.length = 0;
+
+    libraryAgents.length = 0;
+    libraryAgents.push({
+      name: "Archivist",
+      color: "#56d4dd",
+      x: 225,
+      y: 115,
+      radius: 13,
+      speed: 90,
+      turnSpeed: 6,
+      angle: 0,
+      animTime: 0,
+      waypointIndex: 1,
+      path: [
+        { x: 225, y: 115 },
+        { x: 585, y: 115 },
+        { x: 585, y: 270 },
+        { x: 225, y: 270 },
+      ],
+    });
+  } else {
+    currentLevelName = "Melting Library";
+    maxSigns = 3; // Limited directional signs
+
+    // Narrow passages
+    bookshelves.length = 0;
+    bookshelves.push(
+      { x: 240, y: 130, w: 120, h: 34, label: "Glacial Tomes" },
+      { x: 440, y: 130, w: 120, h: 34, label: "Star Charts" },
+      { x: 240, y: 250, w: 120, h: 34, label: "Frost Lore" },
+      { x: 440, y: 250, w: 120, h: 34, label: "Astrolabes" },
+      { x: 340, y: 375, w: 120, h: 34, label: "Ancient Scrolls" }
+    );
+
+    recordRooms.length = 0;
+    recordRooms.push(
+      { x: 44, y: 95, w: 145, h: 185, name: "Record Room A" },
+      { x: 611, y: 95, w: 145, h: 185, name: "Record Room B" }
+    );
+
+    collectionPoints.length = 0;
+    collectionPoints.push(
+      { x: 116, y: 196, radius: 32, name: "Drop-off A" },
+      { x: 684, y: 196, radius: 32, name: "Drop-off B" }
+    );
+
+    records.length = 0;
+    records.push(
+      { id: 1, x: 400, y: 190, color: "#56d4dd", state: "available" },
+      { id: 2, x: 200, y: 420, color: "#d2a8ff", state: "available" },
+      { id: 3, x: 600, y: 420, color: "#e3b341", state: "available" },
+      { id: 4, x: 400, y: 480, color: "#f78166", state: "available" },
+      { id: 5, x: 145, y: 325, color: "#79c0ff", state: "available" }
+    );
+
+    meltingTiles.length = 0;
+    meltingTiles.push(
+      { x: 376, y: 175, size: 48, state: "cracking", timer: 1.0, phase: 0 },
+      { x: 210, y: 310, size: 48, state: "solid", timer: 0, phase: 1.2 },
+      { x: 542, y: 310, size: 48, state: "solid", timer: 0, phase: 2.1 },
+      { x: 376, y: 430, size: 48, state: "cracking", timer: 1.5, phase: 0.7 }
+    );
+
+    // Moving ice blockers
+    movingBlockers.length = 0;
+    movingBlockers.push(
+      { x: 376, y: 100, w: 48, h: 24, vx: 70, vy: 0, minX: 220, maxX: 530, minY: 100, maxY: 100 },
+      { x: 220, y: 320, w: 28, h: 44, vx: 0, vy: 65, minX: 220, maxX: 220, minY: 295, maxY: 465 }
+    );
+
+    // Multiple agents on complex paths
+    libraryAgents.length = 0;
+    libraryAgents.push(
+      {
+        name: "Archivist",
+        color: "#56d4dd",
+        x: 210,
+        y: 100,
+        radius: 13,
+        speed: 100,
+        turnSpeed: 6,
+        angle: 0,
+        animTime: 0,
+        waypointIndex: 1,
+        path: [
+          { x: 210, y: 100 },
+          { x: 590, y: 100 },
+          { x: 590, y: 300 },
+          { x: 210, y: 300 },
+        ],
+      },
+      {
+        name: "Scribe",
+        color: "#d2a8ff",
+        x: 115,
+        y: 315,
+        radius: 13,
+        speed: 90,
+        turnSpeed: 5.5,
+        angle: 0,
+        animTime: 1.2,
+        waypointIndex: 1,
+        path: [
+          { x: 115, y: 315 },
+          { x: 115, y: 510 },
+          { x: 315, y: 510 },
+          { x: 315, y: 315 },
+        ],
+      },
+      {
+        name: "Keeper",
+        color: "#e3b341",
+        x: 685,
+        y: 315,
+        radius: 13,
+        speed: 95,
+        turnSpeed: 6,
+        angle: Math.PI,
+        animTime: 2.4,
+        waypointIndex: 1,
+        path: [
+          { x: 685, y: 315 },
+          { x: 485, y: 315 },
+          { x: 485, y: 510 },
+          { x: 685, y: 510 },
+        ],
+      }
+    );
+  }
 }
 
 /**
@@ -568,11 +721,24 @@ function update(dt) {
     resolveCircleRect(player, shelf);
   }
 
-  // Prevent player from entering melted tiles
+  // Prevent player from entering melted tiles or moving blockers
   for (const tile of meltingTiles) {
     if (tile.state === "melted") {
       resolveCircleRect(player, { x: tile.x, y: tile.y, w: tile.size, h: tile.size });
     }
+  }
+  for (const blocker of movingBlockers) {
+    blocker.x += blocker.vx * dt;
+    blocker.y += blocker.vy * dt;
+    if (blocker.x < blocker.minX || blocker.x > blocker.maxX) {
+      blocker.vx *= -1;
+      blocker.x = Math.max(blocker.minX, Math.min(blocker.maxX, blocker.x));
+    }
+    if (blocker.y < blocker.minY || blocker.y > blocker.maxY) {
+      blocker.vy *= -1;
+      blocker.y = Math.max(blocker.minY, Math.min(blocker.maxY, blocker.y));
+    }
+    resolveCircleRect(player, blocker);
   }
 
   // Update melting tile state machine
@@ -725,6 +891,26 @@ function drawMeltingTiles() {
       ctx.fillRect(tile.x, tile.y, tile.size, tile.size);
       ctx.strokeRect(tile.x, tile.y, tile.size, tile.size);
     }
+    ctx.restore();
+  }
+}
+
+function drawMovingBlockers() {
+  for (const b of movingBlockers) {
+    ctx.save();
+    ctx.fillStyle = "#1f4e79";
+    ctx.strokeStyle = "#79c0ff";
+    ctx.lineWidth = 2;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+    // Frost diagonal sheen
+    ctx.strokeStyle = "rgba(224, 244, 255, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x + 4, b.y + b.h - 4);
+    ctx.lineTo(b.x + b.w - 4, b.y + 4);
+    ctx.stroke();
     ctx.restore();
   }
 }
@@ -1055,7 +1241,7 @@ function getFloorCondition() {
 }
 
 function drawHUD() {
-  const remainingSigns = Math.max(0, MAX_SIGNS - signs.length);
+  const remainingSigns = Math.max(0, maxSigns - signs.length);
   const mins = Math.floor(timeRemaining / 60);
   const secs = Math.floor(timeRemaining % 60)
     .toString()
@@ -1087,7 +1273,7 @@ function drawHUD() {
   ctx.fillText(`Records: ${deliveredCount}/${records.length}`, 305, 53);
 
   ctx.fillStyle = "#d2a8ff";
-  ctx.fillText(`Signs: ${remainingSigns}/${MAX_SIGNS}`, 420, 53);
+  ctx.fillText(`Signs: ${remainingSigns}/${maxSigns}`, 420, 53);
 
   ctx.fillStyle = floor.color;
   ctx.fillText(`Floor: ${floor.label}`, 535, 53);
@@ -1179,6 +1365,7 @@ function render() {
   drawMeltingTiles();
   drawRecordRooms();
   drawBookshelves();
+  drawMovingBlockers();
   drawCrystals();
   drawFrozenWalls();
   drawSigns();

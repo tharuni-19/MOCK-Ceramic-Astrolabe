@@ -4,10 +4,12 @@ const ctx = canvas.getContext("2d");
 const LOGICAL_WIDTH = 800;
 const LOGICAL_HEIGHT = 600;
 const VIEWPORT_PADDING = 24;
+const WALL_THICKNESS = 28;
 
 let dpr = window.devicePixelRatio || 1;
 let scale = 1;
 let lastTime = 0;
+let elapsedTime = 0;
 
 const keys = new Set();
 const mouse = {
@@ -18,12 +20,48 @@ const mouse = {
 
 const player = {
   x: LOGICAL_WIDTH / 2,
-  y: LOGICAL_HEIGHT / 2,
-  radius: 22,
-  speed: 260,
-  angle: 0,
+  y: LOGICAL_HEIGHT - 90,
+  radius: 16,
+  speed: 240,
+  angle: -Math.PI / 2,
   pulse: 0,
 };
+
+// Frozen bookshelves (solid obstacles)
+const bookshelves = [
+  { x: 250, y: 120, w: 110, h: 36, label: "Glacial Tomes" },
+  { x: 440, y: 120, w: 110, h: 36, label: "Star Charts" },
+  { x: 250, y: 240, w: 110, h: 36, label: "Frost Lore" },
+  { x: 440, y: 240, w: 110, h: 36, label: "Astrolabes" },
+  { x: 345, y: 360, w: 110, h: 36, label: "Ancient Scrolls" },
+];
+
+// Record rooms (left and right alcoves)
+const recordRooms = [
+  { x: 44, y: 90, w: 150, h: 190, name: "Record Room A" },
+  { x: 606, y: 90, w: 150, h: 190, name: "Record Room B" },
+];
+
+// Glowing ice crystals
+const crystals = [
+  { x: 70, y: 70, size: 14, color: "#79c0ff", phase: 0 },
+  { x: 730, y: 70, size: 14, color: "#d2a8ff", phase: 1.4 },
+  { x: 70, y: 530, size: 16, color: "#56d4dd", phase: 2.2 },
+  { x: 730, y: 530, size: 16, color: "#79c0ff", phase: 0.7 },
+  { x: 400, y: 80, size: 15, color: "#a5d6ff", phase: 3.1 },
+  { x: 120, y: 350, size: 12, color: "#d2a8ff", phase: 1.9 },
+  { x: 680, y: 350, size: 12, color: "#56d4dd", phase: 2.8 },
+];
+
+// Drifting snow particles
+const snowflakes = Array.from({ length: 90 }, () => ({
+  x: Math.random() * LOGICAL_WIDTH,
+  y: Math.random() * LOGICAL_HEIGHT,
+  r: 1 + Math.random() * 2.5,
+  speedY: 18 + Math.random() * 32,
+  speedX: -10 + Math.random() * 20,
+  alpha: 0.35 + Math.random() * 0.55,
+}));
 
 /**
  * Resize the canvas to fit the viewport while preserving aspect ratio
@@ -84,10 +122,32 @@ window.addEventListener("mouseup", () => {
 });
 
 /**
+ * Resolve circle-vs-AABB collision so the player slides smoothly along shelves.
+ * @param {{x:number, y:number, radius:number}} circle
+ * @param {{x:number, y:number, w:number, h:number}} rect
+ */
+function resolveCircleRect(circle, rect) {
+  const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+  const dx = circle.x - closestX;
+  const dy = circle.y - closestY;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq < circle.radius * circle.radius) {
+    const dist = Math.sqrt(distSq) || 0.001;
+    const overlap = circle.radius - dist;
+    circle.x += (dx / dist) * overlap;
+    circle.y += (dy / dist) * overlap;
+  }
+}
+
+/**
  * Update game state.
  * @param {number} dt - Delta time in seconds.
  */
 function update(dt) {
+  elapsedTime += dt;
+
   let dx = 0;
   let dy = 0;
 
@@ -102,46 +162,196 @@ function update(dt) {
     dy *= inv;
   }
 
-  player.x = Math.max(
-    player.radius,
-    Math.min(LOGICAL_WIDTH - player.radius, player.x + dx * player.speed * dt)
-  );
-  player.y = Math.max(
-    player.radius,
-    Math.min(LOGICAL_HEIGHT - player.radius, player.y + dy * player.speed * dt)
-  );
+  player.x += dx * player.speed * dt;
+  player.y += dy * player.speed * dt;
+
+  // Keep player inside frozen perimeter walls
+  const minX = WALL_THICKNESS + player.radius;
+  const maxX = LOGICAL_WIDTH - WALL_THICKNESS - player.radius;
+  const minY = WALL_THICKNESS + player.radius;
+  const maxY = LOGICAL_HEIGHT - WALL_THICKNESS - player.radius;
+
+  player.x = Math.max(minX, Math.min(maxX, player.x));
+  player.y = Math.max(minY, Math.min(maxY, player.y));
+
+  for (const shelf of bookshelves) {
+    resolveCircleRect(player, shelf);
+  }
 
   player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
   player.pulse = Math.max(0, player.pulse - dt * 2.5);
+
+  // Update snow particles
+  for (const flake of snowflakes) {
+    flake.y += flake.speedY * dt;
+    flake.x += (flake.speedX + Math.sin(elapsedTime * 1.5 + flake.y * 0.02) * 8) * dt;
+
+    if (flake.y > LOGICAL_HEIGHT) {
+      flake.y = -4;
+      flake.x = Math.random() * LOGICAL_WIDTH;
+    }
+    if (flake.x < 0) flake.x = LOGICAL_WIDTH;
+    if (flake.x > LOGICAL_WIDTH) flake.x = 0;
+  }
 }
 
-/**
- * Render the current frame to the canvas.
- */
-function render() {
-  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
-  ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+function drawIcyFloor() {
+  const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+  grad.addColorStop(0, "#0b192c");
+  grad.addColorStop(0.5, "#102542");
+  grad.addColorStop(1, "#0d1f36");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  // Background grid
-  ctx.strokeStyle = "#21262d";
+  // Ice tile grid
+  ctx.strokeStyle = "rgba(165, 214, 255, 0.08)";
   ctx.lineWidth = 1;
-  for (let x = 0; x <= LOGICAL_WIDTH; x += 40) {
+  for (let x = WALL_THICKNESS; x <= LOGICAL_WIDTH - WALL_THICKNESS; x += 48) {
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, LOGICAL_HEIGHT);
+    ctx.moveTo(x, WALL_THICKNESS);
+    ctx.lineTo(x, LOGICAL_HEIGHT - WALL_THICKNESS);
     ctx.stroke();
   }
-  for (let y = 0; y <= LOGICAL_HEIGHT; y += 40) {
+  for (let y = WALL_THICKNESS; y <= LOGICAL_HEIGHT - WALL_THICKNESS; y += 48) {
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(LOGICAL_WIDTH, y);
+    ctx.moveTo(WALL_THICKNESS, y);
+    ctx.lineTo(LOGICAL_WIDTH - WALL_THICKNESS, y);
     ctx.stroke();
   }
 
-  // Aim line from player to mouse
-  ctx.strokeStyle = "rgba(88, 166, 255, 0.35)";
+  // Subtle frost cracks
+  ctx.strokeStyle = "rgba(202, 232, 255, 0.14)";
   ctx.lineWidth = 1.5;
-  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(180, 440);
+  ctx.lineTo(230, 465);
+  ctx.lineTo(260, 505);
+  ctx.moveTo(560, 180);
+  ctx.lineTo(590, 220);
+  ctx.lineTo(575, 260);
+  ctx.stroke();
+}
+
+function drawFrozenWalls() {
+  ctx.fillStyle = "#1b3a5c";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, WALL_THICKNESS);
+  ctx.fillRect(0, LOGICAL_HEIGHT - WALL_THICKNESS, LOGICAL_WIDTH, WALL_THICKNESS);
+  ctx.fillRect(0, 0, WALL_THICKNESS, LOGICAL_HEIGHT);
+  ctx.fillRect(LOGICAL_WIDTH - WALL_THICKNESS, 0, WALL_THICKNESS, LOGICAL_HEIGHT);
+
+  // Frost rim highlight
+  ctx.strokeStyle = "#79c0ff";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(
+    WALL_THICKNESS,
+    WALL_THICKNESS,
+    LOGICAL_WIDTH - WALL_THICKNESS * 2,
+    LOGICAL_HEIGHT - WALL_THICKNESS * 2
+  );
+}
+
+function drawRecordRooms() {
+  for (const room of recordRooms) {
+    // Translucent frosted floor rug
+    ctx.fillStyle = "rgba(86, 212, 221, 0.08)";
+    ctx.strokeStyle = "rgba(121, 192, 255, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(room.x, room.y, room.w, room.h);
+    ctx.strokeRect(room.x, room.y, room.w, room.h);
+
+    // Record turntable / archive disc
+    const rx = room.x + room.w / 2;
+    const ry = room.y + room.h / 2 + 8;
+
+    ctx.fillStyle = "#0d1117";
+    ctx.strokeStyle = "#56d4dd";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Grooves
+    ctx.strokeStyle = "rgba(165, 214, 255, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 22, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#d2a8ff";
+    ctx.beginPath();
+    ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Room label
+    ctx.fillStyle = "#a5d6ff";
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(room.name, rx, room.y + 22);
+  }
+}
+
+function drawBookshelves() {
+  const spineColors = ["#58a6ff", "#d2a8ff", "#56d4dd", "#f78166", "#e3b341"];
+
+  for (const shelf of bookshelves) {
+    // Wooden/frosted frame
+    ctx.fillStyle = "#2b2118";
+    ctx.fillRect(shelf.x, shelf.y, shelf.w, shelf.h);
+
+    // Book spines
+    const bookWidth = 8;
+    for (let bx = shelf.x + 6, i = 0; bx < shelf.x + shelf.w - 10; bx += bookWidth + 2, i++) {
+      ctx.fillStyle = spineColors[i % spineColors.length];
+      ctx.fillRect(bx, shelf.y + 6, bookWidth, shelf.h - 12);
+    }
+
+    // Snow/frost cap on top
+    ctx.fillStyle = "rgba(224, 244, 255, 0.85)";
+    ctx.fillRect(shelf.x - 2, shelf.y - 3, shelf.w + 4, 6);
+  }
+}
+
+function drawCrystals() {
+  for (const c of crystals) {
+    const glow = 0.55 + 0.45 * Math.sin(elapsedTime * 2.5 + c.phase);
+    const radius = c.size * (2.2 + glow * 0.6);
+
+    const grad = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, radius);
+    grad.addColorStop(0, c.color);
+    grad.addColorStop(1, "rgba(121, 192, 255, 0)");
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crystal shard polygon
+    ctx.fillStyle = c.color;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y - c.size);
+    ctx.lineTo(c.x + c.size * 0.6, c.y);
+    ctx.lineTo(c.x, c.y + c.size * 0.8);
+    ctx.lineTo(c.x - c.size * 0.6, c.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawSnow() {
+  for (const flake of snowflakes) {
+    ctx.fillStyle = `rgba(235, 248, 255, ${flake.alpha})`;
+    ctx.beginPath();
+    ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPlayerAndReticle() {
+  // Aim line
+  ctx.strokeStyle = "rgba(121, 192, 255, 0.3)";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 5]);
   ctx.beginPath();
   ctx.moveTo(player.x, player.y);
   ctx.lineTo(mouse.x, mouse.y);
@@ -152,16 +362,16 @@ function render() {
   ctx.strokeStyle = mouse.isDown ? "#f78166" : "#d2a8ff";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(mouse.x, mouse.y, 10, 0, Math.PI * 2);
+  ctx.arc(mouse.x, mouse.y, 9, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Player astrolabe orb
+  // Player
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
 
   if (player.pulse > 0) {
-    ctx.strokeStyle = `rgba(247, 129, 102, ${player.pulse})`;
+    ctx.strokeStyle = `rgba(86, 212, 221, ${player.pulse})`;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(0, 0, player.radius + (1 - player.pulse) * 24, 0, Math.PI * 2);
@@ -169,35 +379,46 @@ function render() {
   }
 
   ctx.fillStyle = "#1f6feb";
-  ctx.strokeStyle = "#58a6ff";
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#a5d6ff";
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Direction indicator
-  ctx.strokeStyle = "#e6edf3";
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(player.radius + 8, 0);
+  ctx.lineTo(player.radius + 6, 0);
   ctx.stroke();
 
   ctx.restore();
+}
+
+/**
+ * Render the current frame to the canvas.
+ */
+function render() {
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+  ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  drawIcyFloor();
+  drawRecordRooms();
+  drawBookshelves();
+  drawCrystals();
+  drawFrozenWalls();
+  drawPlayerAndReticle();
+  drawSnow();
 
   // HUD
   ctx.fillStyle = "#e6edf3";
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(
-    `Resolution: ${LOGICAL_WIDTH}x${LOGICAL_HEIGHT} | Scale: ${scale.toFixed(2)} | DPR: ${dpr}`,
-    16,
-    28
-  );
-  ctx.fillStyle = "#8b949e";
-  ctx.font = "13px system-ui, sans-serif";
-  ctx.fillText("Move: WASD / Arrows | Aim: Mouse | Pulse: Click / Space", 16, 48);
+  ctx.fillText("Ice Library — Phase 3", 40, 52);
+  ctx.fillStyle = "#a5d6ff";
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.fillText("Move: WASD / Arrows | Aim: Mouse | Pulse: Click / Space", 40, 70);
 }
 
 /**

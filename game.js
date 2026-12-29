@@ -313,59 +313,110 @@ function normalizeAngle(a) {
 }
 
 /**
+ * Check whether a circle at (x, y) is blocked by walls or bookshelves.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} radius
+ * @returns {boolean}
+ */
+function isPositionBlocked(x, y, radius) {
+  if (
+    x < WALL_THICKNESS + radius ||
+    x > LOGICAL_WIDTH - WALL_THICKNESS - radius ||
+    y < WALL_THICKNESS + radius ||
+    y > LOGICAL_HEIGHT - WALL_THICKNESS - radius
+  ) {
+    return true;
+  }
+
+  for (const shelf of bookshelves) {
+    const closestX = Math.max(shelf.x, Math.min(x, shelf.x + shelf.w));
+    const closestY = Math.max(shelf.y, Math.min(y, shelf.y + shelf.h));
+    const dx = x - closestX;
+    const dy = y - closestY;
+    if (dx * dx + dy * dy < radius * radius) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Find a clear steering angle around blocked paths using lookahead probes.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} desiredAngle
+ * @param {number} radius
+ * @returns {number}
+ */
+function findClearAngle(x, y, desiredAngle, radius) {
+  const lookahead = radius + 14;
+  const offsets = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, (3 * Math.PI) / 4, -(3 * Math.PI) / 4, Math.PI];
+
+  for (const offset of offsets) {
+    const testAngle = desiredAngle + offset;
+    const tx = x + Math.cos(testAngle) * lookahead;
+    const ty = y + Math.sin(testAngle) * lookahead;
+    if (!isPositionBlocked(tx, ty, radius)) {
+      return testAngle;
+    }
+  }
+
+  return desiredAngle + Math.PI;
+}
+
+/**
  * Update moving library agents along their predefined paths or sign redirects.
  * @param {number} dt
  */
 function updateLibraryAgents(dt) {
   for (const agent of libraryAgents) {
-    // Check if agent is over a temporary directional sign
+    // Check if agent is over a temporary directional sign (supports chaining)
     for (const sign of signs) {
       if (Math.hypot(agent.x - sign.x, agent.y - sign.y) <= SIGN_RADIUS + agent.radius * 0.5) {
         const dir = SIGN_DIRECTIONS[sign.dirIndex];
         agent.overrideDir = dir;
-        agent.overrideTimer = 1.6;
+        agent.overrideTimer = 2.0;
         break;
       }
     }
 
+    let desiredAngle;
     if (agent.overrideTimer > 0 && agent.overrideDir) {
       agent.overrideTimer -= dt;
-      const targetAngle = agent.overrideDir.angle;
-      const diff = normalizeAngle(targetAngle - agent.angle);
-      agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
-
-      agent.x += agent.overrideDir.dx * agent.speed * dt;
-      agent.y += agent.overrideDir.dy * agent.speed * dt;
-
-      // Keep inside arena boundaries
-      agent.x = Math.max(
-        WALL_THICKNESS + agent.radius,
-        Math.min(LOGICAL_WIDTH - WALL_THICKNESS - agent.radius, agent.x)
-      );
-      agent.y = Math.max(
-        WALL_THICKNESS + agent.radius,
-        Math.min(LOGICAL_HEIGHT - WALL_THICKNESS - agent.radius, agent.y)
-      );
-      for (const shelf of bookshelves) {
-        resolveCircleRect(agent, shelf);
-      }
+      desiredAngle = agent.overrideDir.angle;
     } else {
       const target = agent.path[agent.waypointIndex];
       const dx = target.x - agent.x;
       const dy = target.y - agent.y;
       const dist = Math.hypot(dx, dy);
 
-      if (dist < 4) {
+      if (dist < 6) {
         agent.waypointIndex = (agent.waypointIndex + 1) % agent.path.length;
-      } else {
-        const targetAngle = Math.atan2(dy, dx);
-        const diff = normalizeAngle(targetAngle - agent.angle);
-        agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
-
-        const step = Math.min(dist, agent.speed * dt);
-        agent.x += (dx / dist) * step;
-        agent.y += (dy / dist) * step;
       }
+      desiredAngle = Math.atan2(dy, dx);
+    }
+
+    // Avoid blocked paths (walls & bookshelves)
+    const steeredAngle = findClearAngle(agent.x, agent.y, desiredAngle, agent.radius);
+    const diff = normalizeAngle(steeredAngle - agent.angle);
+    agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
+
+    agent.x += Math.cos(agent.angle) * agent.speed * dt;
+    agent.y += Math.sin(agent.angle) * agent.speed * dt;
+
+    // Keep inside arena boundaries and resolve any residual shelf contact
+    agent.x = Math.max(
+      WALL_THICKNESS + agent.radius,
+      Math.min(LOGICAL_WIDTH - WALL_THICKNESS - agent.radius, agent.x)
+    );
+    agent.y = Math.max(
+      WALL_THICKNESS + agent.radius,
+      Math.min(LOGICAL_HEIGHT - WALL_THICKNESS - agent.radius, agent.y)
+    );
+    for (const shelf of bookshelves) {
+      resolveCircleRect(agent, shelf);
     }
 
     agent.animTime += dt * 8;
@@ -844,7 +895,7 @@ function render() {
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.fillText(
-    `Ice Library — Phase 7 (${player.state}) | Signs: ${signs.length} | Records: ${deliveredCount}/${records.length}`,
+    `Ice Library — Phase 8 (${player.state}) | Signs: ${signs.length} | Records: ${deliveredCount}/${records.length}`,
     40,
     52
   );

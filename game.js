@@ -44,6 +44,23 @@ const recordRooms = [
   { x: 606, y: 90, w: 150, h: 190, name: "Record Room B" },
 ];
 
+// Designated collection points inside the record rooms
+const collectionPoints = [
+  { x: 119, y: 193, radius: 34, name: "Drop-off A" },
+  { x: 681, y: 193, radius: 34, name: "Drop-off B" },
+];
+
+// Collectible library records
+const records = [
+  { id: 1, x: 400, y: 190, color: "#56d4dd", state: "available" },
+  { id: 2, x: 200, y: 420, color: "#d2a8ff", state: "available" },
+  { id: 3, x: 600, y: 420, color: "#e3b341", state: "available" },
+  { id: 4, x: 400, y: 480, color: "#f78166", state: "available" },
+  { id: 5, x: 150, y: 310, color: "#79c0ff", state: "available" },
+];
+
+let deliveredCount = 0;
+
 // Glowing ice crystals
 const crystals = [
   { x: 70, y: 70, size: 14, color: "#79c0ff", phase: 0 },
@@ -352,6 +369,31 @@ function updateLibraryAgents(dt) {
     }
 
     agent.animTime += dt * 8;
+
+    // Retrieve available records
+    if (!agent.carryingRecord) {
+      for (const rec of records) {
+        if (rec.state === "available" && Math.hypot(agent.x - rec.x, agent.y - rec.y) <= agent.radius + 14) {
+          rec.state = "carried";
+          agent.carryingRecord = rec;
+          break;
+        }
+      }
+    } else {
+      // Transport carried record with the agent
+      agent.carryingRecord.x = agent.x;
+      agent.carryingRecord.y = agent.y - 16;
+
+      // Deliver to any designated collection point
+      for (const cp of collectionPoints) {
+        if (Math.hypot(agent.x - cp.x, agent.y - cp.y) <= cp.radius + agent.radius) {
+          agent.carryingRecord.state = "delivered";
+          agent.carryingRecord = null;
+          deliveredCount += 1;
+          break;
+        }
+      }
+    }
   }
 }
 
@@ -577,6 +619,32 @@ function drawSnow() {
   }
 }
 
+function drawRecords() {
+  for (const rec of records) {
+    if (rec.state === "delivered") continue;
+
+    ctx.save();
+    ctx.translate(rec.x, rec.y);
+
+    // Outer vinyl disc
+    ctx.fillStyle = "#0d1117";
+    ctx.strokeStyle = rec.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Center label
+    ctx.fillStyle = rec.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function drawSigns() {
   for (const sign of signs) {
     const dir = SIGN_DIRECTIONS[sign.dirIndex];
@@ -767,6 +835,7 @@ function render() {
   drawFrozenWalls();
   drawSigns();
   drawLibraryAgents();
+  drawRecords();
   drawPlayerAndReticle();
   drawSnow();
 
@@ -774,7 +843,11 @@ function render() {
   ctx.fillStyle = "#e6edf3";
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(`Ice Library — Phase 6 (${player.state}) | Signs: ${signs.length}`, 40, 52);
+  ctx.fillText(
+    `Ice Library — Phase 7 (${player.state}) | Signs: ${signs.length} | Records: ${deliveredCount}/${records.length}`,
+    40,
+    52
+  );
   ctx.fillStyle = "#a5d6ff";
   ctx.font = "12px system-ui, sans-serif";
   ctx.fillText("Move: WASD/Arrows | Left-Click: Place/Rotate Sign | Right-Click: Remove Sign", 40, 70);

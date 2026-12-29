@@ -97,7 +97,14 @@ const MAX_SIGNS = 5;
 
 let currentLevel = 1;
 let currentLevelName = "Frozen Archive";
+let unlockedLevel = 1;
 let timeRemaining = 90; // seconds countdown timer
+let gameState = "playing"; // "playing" | "victory"
+let totalScore = 0;
+let timeBonus = 0;
+
+const nextLevelBtn = { x: 310, y: 390, w: 180, h: 44 };
+const victoryParticles = [];
 
 // Level 1: One moving library agent patrolling a simple loop
 const libraryAgents = [
@@ -156,8 +163,11 @@ window.addEventListener("resize", resizeCanvas);
 
 window.addEventListener("keydown", (e) => {
   keys.add(e.code);
-  if (e.code === "Space") {
+  if (e.code === "Space" && gameState === "playing") {
     player.pulse = 1;
+  }
+  if (e.code === "Enter" && gameState === "victory") {
+    startLevel(currentLevel + 1);
   }
 });
 
@@ -172,6 +182,17 @@ canvas.addEventListener("mousemove", (e) => {
 canvas.addEventListener("mousedown", (e) => {
   updateMousePosition(e.clientX, e.clientY);
   if (e.button === 0) {
+    if (gameState === "victory") {
+      if (
+        mouse.x >= nextLevelBtn.x &&
+        mouse.x <= nextLevelBtn.x + nextLevelBtn.w &&
+        mouse.y >= nextLevelBtn.y &&
+        mouse.y <= nextLevelBtn.y + nextLevelBtn.h
+      ) {
+        startLevel(currentLevel + 1);
+      }
+      return;
+    }
     mouse.isDown = true;
     player.pulse = 1;
     handleSignClick(mouse.x, mouse.y);
@@ -435,12 +456,78 @@ function updateLibraryAgents(dt) {
   }
 }
 
+function triggerVictory() {
+  gameState = "victory";
+  unlockedLevel = Math.max(unlockedLevel, currentLevel + 1);
+  timeBonus = Math.floor(timeRemaining) * 10;
+  totalScore = deliveredCount * 100 + timeBonus;
+
+  victoryParticles.length = 0;
+  const colors = ["#56d4dd", "#d2a8ff", "#79c0ff", "#e3b341", "#f78166"];
+  for (let i = 0; i < 60; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 60 + Math.random() * 180;
+    victoryParticles.push({
+      x: LOGICAL_WIDTH / 2,
+      y: LOGICAL_HEIGHT / 2 - 40,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 40,
+      r: 2.5 + Math.random() * 3.5,
+      color: colors[i % colors.length],
+      life: 1.5 + Math.random() * 1.5,
+    });
+  }
+}
+
+function startLevel(levelNum) {
+  currentLevel = levelNum;
+  currentLevelName = levelNum === 1 ? "Frozen Archive" : "Crystal Vault";
+  gameState = "playing";
+  timeRemaining = 90;
+  deliveredCount = 0;
+  signs.length = 0;
+  victoryParticles.length = 0;
+
+  player.x = LOGICAL_WIDTH / 2;
+  player.y = LOGICAL_HEIGHT - 90;
+
+  // Reset records
+  records.forEach((rec, i) => {
+    rec.state = "available";
+    const positions = [
+      { x: 415, y: 115 },
+      { x: 415, y: 260 },
+      { x: 240, y: 420 },
+    ];
+    rec.x = positions[i].x;
+    rec.y = positions[i].y;
+  });
+
+  // Reset agent
+  libraryAgents[0].x = 225;
+  libraryAgents[0].y = 115;
+  libraryAgents[0].waypointIndex = 1;
+  libraryAgents[0].carryingRecord = null;
+  libraryAgents[0].overrideTimer = 0;
+}
+
 /**
  * Update game state.
  * @param {number} dt - Delta time in seconds.
  */
 function update(dt) {
   elapsedTime += dt;
+
+  if (gameState === "victory") {
+    for (const p of victoryParticles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.life -= dt;
+    }
+    return;
+  }
+
   if (timeRemaining > 0 && deliveredCount < records.length) {
     timeRemaining = Math.max(0, timeRemaining - dt);
   }
@@ -533,6 +620,10 @@ function update(dt) {
     if (signs[i].ttl <= 0) {
       signs.splice(i, 1);
     }
+  }
+
+  if (deliveredCount >= records.length && gameState === "playing") {
+    triggerVictory();
   }
 
   // Update snow particles
@@ -1009,6 +1100,74 @@ function drawHUD() {
   ctx.restore();
 }
 
+function drawVictoryScreen() {
+  if (gameState !== "victory") return;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(13, 17, 23, 0.78)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Victory particles
+  for (const p of victoryParticles) {
+    if (p.life <= 0) continue;
+    ctx.globalAlpha = Math.min(1, p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Score card
+  const cardX = 220;
+  const cardY = 140;
+  const cardW = 360;
+  const cardH = 320;
+
+  ctx.fillStyle = "#161b22";
+  ctx.strokeStyle = "#56d4dd";
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(cardX, cardY, cardW, cardH);
+  ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#56d4dd";
+  ctx.font = "700 24px system-ui, sans-serif";
+  ctx.fillText(`Level ${currentLevel} Complete!`, LOGICAL_WIDTH / 2, 185);
+
+  ctx.fillStyle = "#e3b341";
+  ctx.font = "600 14px system-ui, sans-serif";
+  ctx.fillText(`Level ${unlockedLevel} Unlocked!`, LOGICAL_WIDTH / 2, 215);
+
+  ctx.fillStyle = "#e6edf3";
+  ctx.font = "15px system-ui, sans-serif";
+  ctx.fillText(`Records Delivered: ${deliveredCount}/${records.length} (+${deliveredCount * 100})`, LOGICAL_WIDTH / 2, 260);
+  ctx.fillText(`Time Bonus: +${timeBonus}`, LOGICAL_WIDTH / 2, 290);
+
+  ctx.fillStyle = "#79c0ff";
+  ctx.font = "700 20px system-ui, sans-serif";
+  ctx.fillText(`Total Score: ${totalScore}`, LOGICAL_WIDTH / 2, 335);
+
+  // Next Level button
+  const hovering =
+    mouse.x >= nextLevelBtn.x &&
+    mouse.x <= nextLevelBtn.x + nextLevelBtn.w &&
+    mouse.y >= nextLevelBtn.y &&
+    mouse.y <= nextLevelBtn.y + nextLevelBtn.h;
+
+  ctx.fillStyle = hovering ? "#388bfd" : "#1f6feb";
+  ctx.strokeStyle = "#a5d6ff";
+  ctx.lineWidth = 2;
+  ctx.fillRect(nextLevelBtn.x, nextLevelBtn.y, nextLevelBtn.w, nextLevelBtn.h);
+  ctx.strokeRect(nextLevelBtn.x, nextLevelBtn.y, nextLevelBtn.w, nextLevelBtn.h);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 16px system-ui, sans-serif";
+  ctx.fillText("Next Level →", LOGICAL_WIDTH / 2, nextLevelBtn.y + 28);
+
+  ctx.restore();
+}
+
 /**
  * Render the current frame to the canvas.
  */
@@ -1028,6 +1187,7 @@ function render() {
   drawPlayerAndReticle();
   drawSnow();
   drawHUD();
+  drawVictoryScreen();
 }
 
 /**

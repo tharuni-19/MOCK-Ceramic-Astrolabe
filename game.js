@@ -94,6 +94,7 @@ const signs = [];
 const SIGN_RADIUS = 18;
 const SIGN_LIFETIME = 20; // seconds
 let maxSigns = 5;
+let signBudget = 8; // Total signs available to place in the level
 
 let currentLevel = 1;
 let currentLevelName = "Frozen Archive";
@@ -249,10 +250,11 @@ function handleSignClick(x, y) {
     }
   }
 
-  if (signs.length >= maxSigns) {
+  if (signs.length >= maxSigns || signBudget <= 0) {
     return;
   }
 
+  signBudget -= 1;
   signs.push({
     x,
     y,
@@ -270,6 +272,7 @@ function removeSignAt(x, y) {
   const idx = findSignIndexAt(x, y);
   if (idx !== -1) {
     signs.splice(idx, 1);
+    signBudget += 1;
   }
 }
 
@@ -446,6 +449,14 @@ function updateLibraryAgents(dt) {
     for (const shelf of bookshelves) {
       resolveCircleRect(agent, shelf);
     }
+    for (const tile of meltingTiles) {
+      if (tile.state === "melted") {
+        resolveCircleRect(agent, { x: tile.x, y: tile.y, w: tile.size, h: tile.size });
+      }
+    }
+    for (const blocker of movingBlockers) {
+      resolveCircleRect(agent, blocker);
+    }
 
     agent.animTime += dt * 8;
 
@@ -513,6 +524,7 @@ function startLevel(levelNum) {
   if (levelNum === 1) {
     currentLevelName = "Frozen Archive";
     maxSigns = 5;
+    signBudget = 8;
 
     bookshelves.length = 0;
     bookshelves.push(
@@ -564,6 +576,7 @@ function startLevel(levelNum) {
   } else {
     currentLevelName = "Melting Library";
     maxSigns = 3; // Limited directional signs
+    signBudget = 6; // Tight sign resource pool
 
     // Narrow passages
     bookshelves.length = 0;
@@ -1337,10 +1350,10 @@ function drawHUD() {
   ctx.fillText(`Records: ${deliveredCount}/${records.length}`, 305, 53);
 
   ctx.fillStyle = "#d2a8ff";
-  ctx.fillText(`Signs: ${remainingSigns}/${maxSigns}`, 420, 53);
+  ctx.fillText(`Signs: ${remainingSigns}/${maxSigns} (Pool: ${signBudget})`, 415, 53);
 
   ctx.fillStyle = floor.color;
-  ctx.fillText(`Floor: ${floor.label}`, 535, 53);
+  ctx.fillText(`Floor: ${floor.label}`, 580, 53);
 
   // Row 2: Objective
   ctx.fillStyle = deliveredCount >= records.length ? "#56d4dd" : "#a5d6ff";

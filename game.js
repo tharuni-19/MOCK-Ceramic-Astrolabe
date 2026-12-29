@@ -25,6 +25,8 @@ const player = {
   speed: 240,
   angle: -Math.PI / 2,
   pulse: 0,
+  state: "idle", // "idle" | "walking"
+  animTime: 0,
 };
 
 // Frozen bookshelves (solid obstacles)
@@ -156,12 +158,18 @@ function update(dt) {
   if (keys.has("ArrowUp") || keys.has("KeyW")) dy -= 1;
   if (keys.has("ArrowDown") || keys.has("KeyS")) dy += 1;
 
-  if (dx !== 0 && dy !== 0) {
-    const inv = 1 / Math.SQRT2;
-    dx *= inv;
-    dy *= inv;
+  if (dx !== 0 || dy !== 0) {
+    player.state = "walking";
+    if (dx !== 0 && dy !== 0) {
+      const inv = 1 / Math.SQRT2;
+      dx *= inv;
+      dy *= inv;
+    }
+  } else {
+    player.state = "idle";
   }
 
+  player.animTime += dt * (player.state === "walking" ? 10 : 3);
   player.x += dx * player.speed * dt;
   player.y += dy * player.speed * dt;
 
@@ -365,9 +373,22 @@ function drawPlayerAndReticle() {
   ctx.arc(mouse.x, mouse.y, 9, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Player
+  // Player character (idle & walking animations)
+  const bob =
+    player.state === "walking"
+      ? Math.abs(Math.sin(player.animTime)) * 3.5
+      : Math.sin(player.animTime) * 1.5;
+  const stride = player.state === "walking" ? Math.sin(player.animTime) * 6 : 0;
+
   ctx.save();
   ctx.translate(player.x, player.y);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, player.radius - 2, 13, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.rotate(player.angle);
 
   if (player.pulse > 0) {
@@ -378,18 +399,33 @@ function drawPlayerAndReticle() {
     ctx.stroke();
   }
 
+  // Animated feet
+  ctx.fillStyle = "#0d1117";
+  ctx.beginPath();
+  ctx.arc(stride, -8, 4.5, 0, Math.PI * 2);
+  ctx.arc(-stride, 8, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cloak / body with bob
   ctx.fillStyle = "#1f6feb";
   ctx.strokeStyle = "#a5d6ff";
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.arc(0, -bob * 0.3, player.radius - 2, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
+  // Hood / head
+  ctx.fillStyle = "#58a6ff";
+  ctx.beginPath();
+  ctx.arc(3, -bob * 0.3, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Direction lantern / staff tip
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(0, 0);
+  ctx.moveTo(6, 0);
   ctx.lineTo(player.radius + 6, 0);
   ctx.stroke();
 
@@ -415,7 +451,7 @@ function render() {
   ctx.fillStyle = "#e6edf3";
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText("Ice Library — Phase 3", 40, 52);
+  ctx.fillText(`Ice Library — Phase 4 (${player.state})`, 40, 52);
   ctx.fillStyle = "#a5d6ff";
   ctx.font = "12px system-ui, sans-serif";
   ctx.fillText("Move: WASD / Arrows | Aim: Mouse | Pulse: Click / Space", 40, 70);

@@ -65,6 +65,17 @@ const snowflakes = Array.from({ length: 90 }, () => ({
   alpha: 0.35 + Math.random() * 0.55,
 }));
 
+const SIGN_DIRECTIONS = [
+  { dx: 1, dy: 0, angle: 0, label: "E" },
+  { dx: 0, dy: 1, angle: Math.PI / 2, label: "S" },
+  { dx: -1, dy: 0, angle: Math.PI, label: "W" },
+  { dx: 0, dy: -1, angle: -Math.PI / 2, label: "N" },
+];
+
+const signs = [];
+const SIGN_RADIUS = 18;
+const SIGN_LIFETIME = 20; // seconds
+
 // Moving library agents patrolling predefined paths
 const libraryAgents = [
   {
@@ -173,9 +184,81 @@ canvas.addEventListener("mousemove", (e) => {
 
 canvas.addEventListener("mousedown", (e) => {
   updateMousePosition(e.clientX, e.clientY);
-  mouse.isDown = true;
-  player.pulse = 1;
+  if (e.button === 0) {
+    mouse.isDown = true;
+    player.pulse = 1;
+    handleSignClick(mouse.x, mouse.y);
+  }
 });
+
+canvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  updateMousePosition(e.clientX, e.clientY);
+  removeSignAt(mouse.x, mouse.y);
+});
+
+/**
+ * Find a sign at (x, y) within SIGN_RADIUS.
+ * @param {number} x
+ * @param {number} y
+ * @returns {number} Index in signs array, or -1 if none.
+ */
+function findSignIndexAt(x, y) {
+  return signs.findIndex((s) => Math.hypot(s.x - x, s.y - y) <= SIGN_RADIUS + 4);
+}
+
+/**
+ * Place a new temporary sign or cycle an existing sign's direction.
+ * @param {number} x
+ * @param {number} y
+ */
+function handleSignClick(x, y) {
+  const existingIdx = findSignIndexAt(x, y);
+  if (existingIdx !== -1) {
+    signs[existingIdx].dirIndex = (signs[existingIdx].dirIndex + 1) % SIGN_DIRECTIONS.length;
+    signs[existingIdx].ttl = SIGN_LIFETIME;
+    return;
+  }
+
+  // Avoid placing inside walls or bookshelves
+  if (
+    x < WALL_THICKNESS + SIGN_RADIUS ||
+    x > LOGICAL_WIDTH - WALL_THICKNESS - SIGN_RADIUS ||
+    y < WALL_THICKNESS + SIGN_RADIUS ||
+    y > LOGICAL_HEIGHT - WALL_THICKNESS - SIGN_RADIUS
+  ) {
+    return;
+  }
+  for (const shelf of bookshelves) {
+    if (
+      x > shelf.x - SIGN_RADIUS &&
+      x < shelf.x + shelf.w + SIGN_RADIUS &&
+      y > shelf.y - SIGN_RADIUS &&
+      y < shelf.y + shelf.h + SIGN_RADIUS
+    ) {
+      return;
+    }
+  }
+
+  signs.push({
+    x,
+    y,
+    dirIndex: 0,
+    ttl: SIGN_LIFETIME,
+  });
+}
+
+/**
+ * Remove a sign at (x, y) if present.
+ * @param {number} x
+ * @param {number} y
+ */
+function removeSignAt(x, y) {
+  const idx = findSignIndexAt(x, y);
+  if (idx !== -1) {
+    signs.splice(idx, 1);
+  }
+}
 
 window.addEventListener("mouseup", () => {
   mouse.isDown = false;
@@ -213,26 +296,59 @@ function normalizeAngle(a) {
 }
 
 /**
- * Update moving library agents along their predefined paths.
+ * Update moving library agents along their predefined paths or sign redirects.
  * @param {number} dt
  */
 function updateLibraryAgents(dt) {
   for (const agent of libraryAgents) {
-    const target = agent.path[agent.waypointIndex];
-    const dx = target.x - agent.x;
-    const dy = target.y - agent.y;
-    const dist = Math.hypot(dx, dy);
+    // Check if agent is over a temporary directional sign
+    for (const sign of signs) {
+      if (Math.hypot(agent.x - sign.x, agent.y - sign.y) <= SIGN_RADIUS + agent.radius * 0.5) {
+        const dir = SIGN_DIRECTIONS[sign.dirIndex];
+        agent.overrideDir = dir;
+        agent.overrideTimer = 1.6;
+        break;
+      }
+    }
 
-    if (dist < 4) {
-      agent.waypointIndex = (agent.waypointIndex + 1) % agent.path.length;
-    } else {
-      const targetAngle = Math.atan2(dy, dx);
+    if (agent.overrideTimer > 0 && agent.overrideDir) {
+      agent.overrideTimer -= dt;
+      const targetAngle = agent.overrideDir.angle;
       const diff = normalizeAngle(targetAngle - agent.angle);
       agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
 
-      const step = Math.min(dist, agent.speed * dt);
-      agent.x += (dx / dist) * step;
-      agent.y += (dy / dist) * step;
+      agent.x += agent.overrideDir.dx * agent.speed * dt;
+      agent.y += agent.overrideDir.dy * agent.speed * dt;
+
+      // Keep inside arena boundaries
+      agent.x = Math.max(
+        WALL_THICKNESS + agent.radius,
+        Math.min(LOGICAL_WIDTH - WALL_THICKNESS - agent.radius, agent.x)
+      );
+      agent.y = Math.max(
+        WALL_THICKNESS + agent.radius,
+        Math.min(LOGICAL_HEIGHT - WALL_THICKNESS - agent.radius, agent.y)
+      );
+      for (const shelf of bookshelves) {
+        resolveCircleRect(agent, shelf);
+      }
+    } else {
+      const target = agent.path[agent.waypointIndex];
+      const dx = target.x - agent.x;
+      const dy = target.y - agent.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < 4) {
+        agent.waypointIndex = (agent.waypointIndex + 1) % agent.path.length;
+      } else {
+        const targetAngle = Math.atan2(dy, dx);
+        const diff = normalizeAngle(targetAngle - agent.angle);
+        agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
+
+        const step = Math.min(dist, agent.speed * dt);
+        agent.x += (dx / dist) * step;
+        agent.y += (dy / dist) * step;
+      }
     }
 
     agent.animTime += dt * 8;
@@ -286,6 +402,14 @@ function update(dt) {
   player.pulse = Math.max(0, player.pulse - dt * 2.5);
 
   updateLibraryAgents(dt);
+
+  // Update temporary sign lifetimes
+  for (let i = signs.length - 1; i >= 0; i--) {
+    signs[i].ttl -= dt;
+    if (signs[i].ttl <= 0) {
+      signs.splice(i, 1);
+    }
+  }
 
   // Update snow particles
   for (const flake of snowflakes) {
@@ -453,6 +577,51 @@ function drawSnow() {
   }
 }
 
+function drawSigns() {
+  for (const sign of signs) {
+    const dir = SIGN_DIRECTIONS[sign.dirIndex];
+    const lifeRatio = Math.max(0, sign.ttl / SIGN_LIFETIME);
+
+    ctx.save();
+    ctx.translate(sign.x, sign.y);
+
+    // Base plate
+    ctx.fillStyle = "rgba(31, 111, 235, 0.25)";
+    ctx.strokeStyle = "#79c0ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, SIGN_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Remaining lifetime arc
+    ctx.strokeStyle = "#56d4dd";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, SIGN_RADIUS + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * lifeRatio);
+    ctx.stroke();
+
+    // Directional arrow
+    ctx.rotate(dir.angle);
+    ctx.strokeStyle = "#ffffff";
+    ctx.fillStyle = "#ffffff";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(7, 0);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(3, -5);
+    ctx.lineTo(3, 5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function drawLibraryAgents() {
   for (const agent of libraryAgents) {
     // Subtle patrol path
@@ -596,6 +765,7 @@ function render() {
   drawBookshelves();
   drawCrystals();
   drawFrozenWalls();
+  drawSigns();
   drawLibraryAgents();
   drawPlayerAndReticle();
   drawSnow();
@@ -604,10 +774,10 @@ function render() {
   ctx.fillStyle = "#e6edf3";
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(`Ice Library — Phase 5 (${player.state})`, 40, 52);
+  ctx.fillText(`Ice Library — Phase 6 (${player.state}) | Signs: ${signs.length}`, 40, 52);
   ctx.fillStyle = "#a5d6ff";
   ctx.font = "12px system-ui, sans-serif";
-  ctx.fillText("Move: WASD / Arrows | Aim: Mouse | Pulse: Click / Space", 40, 70);
+  ctx.fillText("Move: WASD/Arrows | Left-Click: Place/Rotate Sign | Right-Click: Remove Sign", 40, 70);
 }
 
 /**

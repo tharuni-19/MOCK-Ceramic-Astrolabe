@@ -65,6 +65,64 @@ const snowflakes = Array.from({ length: 90 }, () => ({
   alpha: 0.35 + Math.random() * 0.55,
 }));
 
+// Moving library agents patrolling predefined paths
+const libraryAgents = [
+  {
+    name: "Archivist",
+    color: "#56d4dd",
+    x: 215,
+    y: 95,
+    radius: 13,
+    speed: 95,
+    turnSpeed: 6,
+    angle: 0,
+    animTime: 0,
+    waypointIndex: 1,
+    path: [
+      { x: 215, y: 95 },
+      { x: 585, y: 95 },
+      { x: 585, y: 295 },
+      { x: 215, y: 295 },
+    ],
+  },
+  {
+    name: "Scribe",
+    color: "#d2a8ff",
+    x: 115,
+    y: 310,
+    radius: 13,
+    speed: 85,
+    turnSpeed: 5.5,
+    angle: 0,
+    animTime: 1.2,
+    waypointIndex: 1,
+    path: [
+      { x: 115, y: 310 },
+      { x: 115, y: 500 },
+      { x: 310, y: 500 },
+      { x: 310, y: 310 },
+    ],
+  },
+  {
+    name: "Keeper",
+    color: "#e3b341",
+    x: 685,
+    y: 310,
+    radius: 13,
+    speed: 90,
+    turnSpeed: 6,
+    angle: Math.PI,
+    animTime: 2.4,
+    waypointIndex: 1,
+    path: [
+      { x: 685, y: 310 },
+      { x: 490, y: 310 },
+      { x: 490, y: 500 },
+      { x: 685, y: 500 },
+    ],
+  },
+];
+
 /**
  * Resize the canvas to fit the viewport while preserving aspect ratio
  * and handling high-DPI displays.
@@ -144,6 +202,44 @@ function resolveCircleRect(circle, rect) {
 }
 
 /**
+ * Normalize an angle to [-PI, PI] for shortest-path rotation.
+ * @param {number} a
+ * @returns {number}
+ */
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/**
+ * Update moving library agents along their predefined paths.
+ * @param {number} dt
+ */
+function updateLibraryAgents(dt) {
+  for (const agent of libraryAgents) {
+    const target = agent.path[agent.waypointIndex];
+    const dx = target.x - agent.x;
+    const dy = target.y - agent.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 4) {
+      agent.waypointIndex = (agent.waypointIndex + 1) % agent.path.length;
+    } else {
+      const targetAngle = Math.atan2(dy, dx);
+      const diff = normalizeAngle(targetAngle - agent.angle);
+      agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
+
+      const step = Math.min(dist, agent.speed * dt);
+      agent.x += (dx / dist) * step;
+      agent.y += (dy / dist) * step;
+    }
+
+    agent.animTime += dt * 8;
+  }
+}
+
+/**
  * Update game state.
  * @param {number} dt - Delta time in seconds.
  */
@@ -188,6 +284,8 @@ function update(dt) {
 
   player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
   player.pulse = Math.max(0, player.pulse - dt * 2.5);
+
+  updateLibraryAgents(dt);
 
   // Update snow particles
   for (const flake of snowflakes) {
@@ -355,6 +453,60 @@ function drawSnow() {
   }
 }
 
+function drawLibraryAgents() {
+  for (const agent of libraryAgents) {
+    // Subtle patrol path
+    ctx.strokeStyle = "rgba(165, 214, 255, 0.12)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    agent.path.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const stride = Math.sin(agent.animTime) * 4;
+
+    ctx.save();
+    ctx.translate(agent.x, agent.y);
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+    ctx.beginPath();
+    ctx.ellipse(0, agent.radius - 2, 11, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(agent.angle);
+
+    // Animated feet
+    ctx.fillStyle = "#0d1117";
+    ctx.beginPath();
+    ctx.arc(stride, -6, 3.5, 0, Math.PI * 2);
+    ctx.arc(-stride, 6, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Robe
+    ctx.fillStyle = agent.color;
+    ctx.strokeStyle = "#e6edf3";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, agent.radius - 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Direction indicator
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(agent.radius - 4, 0, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function drawPlayerAndReticle() {
   // Aim line
   ctx.strokeStyle = "rgba(121, 192, 255, 0.3)";
@@ -444,6 +596,7 @@ function render() {
   drawBookshelves();
   drawCrystals();
   drawFrozenWalls();
+  drawLibraryAgents();
   drawPlayerAndReticle();
   drawSnow();
 
@@ -451,7 +604,7 @@ function render() {
   ctx.fillStyle = "#e6edf3";
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(`Ice Library — Phase 4 (${player.state})`, 40, 52);
+  ctx.fillText(`Ice Library — Phase 5 (${player.state})`, 40, 52);
   ctx.fillStyle = "#a5d6ff";
   ctx.font = "12px system-ui, sans-serif";
   ctx.fillText("Move: WASD / Arrows | Aim: Mouse | Pulse: Click / Space", 40, 70);

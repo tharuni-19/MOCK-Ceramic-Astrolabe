@@ -61,6 +61,16 @@ const records = [
 
 let deliveredCount = 0;
 
+// Melting ice tiles (48x48 grid-aligned)
+// States: "solid" -> "cracking" -> "melted" -> "refreezing" -> "solid"
+const meltingTiles = [
+  { x: 316, y: 180, size: 48, state: "solid", timer: 0, phase: 0 },
+  { x: 436, y: 180, size: 48, state: "cracking", timer: 2.0, phase: 1.1 },
+  { x: 220, y: 316, size: 48, state: "solid", timer: 0, phase: 2.2 },
+  { x: 532, y: 316, size: 48, state: "solid", timer: 0, phase: 0.7 },
+  { x: 376, y: 420, size: 48, state: "solid", timer: 0, phase: 1.8 },
+];
+
 // Glowing ice crystals
 const crystals = [
   { x: 70, y: 70, size: 14, color: "#79c0ff", phase: 0 },
@@ -339,6 +349,19 @@ function isPositionBlocked(x, y, radius) {
     }
   }
 
+  // Melted ice tiles are dangerous / inaccessible
+  for (const tile of meltingTiles) {
+    if (tile.state === "melted") {
+      const closestX = Math.max(tile.x, Math.min(x, tile.x + tile.size));
+      const closestY = Math.max(tile.y, Math.min(y, tile.y + tile.size));
+      const dx = x - closestX;
+      const dy = y - closestY;
+      if (dx * dx + dy * dy < radius * radius) {
+        return true;
+      }
+    }
+  }
+
   return false;
 }
 
@@ -491,6 +514,47 @@ function update(dt) {
     resolveCircleRect(player, shelf);
   }
 
+  // Prevent player from entering melted tiles
+  for (const tile of meltingTiles) {
+    if (tile.state === "melted") {
+      resolveCircleRect(player, { x: tile.x, y: tile.y, w: tile.size, h: tile.size });
+    }
+  }
+
+  // Update melting tile state machine
+  for (const tile of meltingTiles) {
+    const playerOnTile =
+      player.x > tile.x &&
+      player.x < tile.x + tile.size &&
+      player.y > tile.y &&
+      player.y < tile.y + tile.size;
+
+    if (tile.state === "solid") {
+      if (playerOnTile) {
+        tile.state = "cracking";
+        tile.timer = 0;
+      }
+    } else if (tile.state === "cracking") {
+      tile.timer += dt;
+      if (tile.timer >= 3.0) {
+        tile.state = "melted";
+        tile.timer = 0;
+      }
+    } else if (tile.state === "melted") {
+      tile.timer += dt;
+      if (tile.timer >= 5.0) {
+        tile.state = "refreezing";
+        tile.timer = 0;
+      }
+    } else if (tile.state === "refreezing") {
+      tile.timer += dt;
+      if (tile.timer >= 2.0) {
+        tile.state = "solid";
+        tile.timer = 0;
+      }
+    }
+  }
+
   player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
   player.pulse = Math.max(0, player.pulse - dt * 2.5);
 
@@ -553,6 +617,58 @@ function drawIcyFloor() {
   ctx.lineTo(590, 220);
   ctx.lineTo(575, 260);
   ctx.stroke();
+}
+
+function drawMeltingTiles() {
+  for (const tile of meltingTiles) {
+    ctx.save();
+    if (tile.state === "solid") {
+      ctx.fillStyle = "rgba(121, 192, 255, 0.12)";
+      ctx.strokeStyle = "rgba(165, 214, 255, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.fillRect(tile.x, tile.y, tile.size, tile.size);
+      ctx.strokeRect(tile.x, tile.y, tile.size, tile.size);
+    } else if (tile.state === "cracking") {
+      const warn = 0.45 + 0.45 * Math.sin(elapsedTime * 10 + tile.phase);
+      ctx.fillStyle = `rgba(227, 179, 65, ${0.18 + warn * 0.2})`;
+      ctx.strokeStyle = `rgba(247, 129, 102, ${0.5 + warn * 0.5})`;
+      ctx.lineWidth = 2;
+      ctx.fillRect(tile.x, tile.y, tile.size, tile.size);
+      ctx.strokeRect(tile.x, tile.y, tile.size, tile.size);
+
+      // Animated crack lines
+      ctx.strokeStyle = "#f78166";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tile.x + 8, tile.y + 8);
+      ctx.lineTo(tile.x + 24, tile.y + 22);
+      ctx.lineTo(tile.x + 40, tile.y + 14);
+      ctx.moveTo(tile.x + 24, tile.y + 22);
+      ctx.lineTo(tile.x + 18, tile.y + 40);
+      ctx.stroke();
+    } else if (tile.state === "melted") {
+      ctx.fillStyle = "#06101e";
+      ctx.strokeStyle = "#f85149";
+      ctx.lineWidth = 2;
+      ctx.fillRect(tile.x, tile.y, tile.size, tile.size);
+      ctx.strokeRect(tile.x, tile.y, tile.size, tile.size);
+
+      // Animated water ripple
+      const ripple = (elapsedTime * 16 + tile.phase * 10) % 18;
+      ctx.strokeStyle = "rgba(86, 212, 221, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(tile.x + tile.size / 2, tile.y + tile.size / 2, 4 + ripple, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (tile.state === "refreezing") {
+      ctx.fillStyle = "rgba(86, 212, 221, 0.22)";
+      ctx.strokeStyle = "#79c0ff";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(tile.x, tile.y, tile.size, tile.size);
+      ctx.strokeRect(tile.x, tile.y, tile.size, tile.size);
+    }
+    ctx.restore();
+  }
 }
 
 function drawFrozenWalls() {
@@ -880,6 +996,7 @@ function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
   drawIcyFloor();
+  drawMeltingTiles();
   drawRecordRooms();
   drawBookshelves();
   drawCrystals();
@@ -895,7 +1012,7 @@ function render() {
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.fillText(
-    `Ice Library — Phase 8 (${player.state}) | Signs: ${signs.length} | Records: ${deliveredCount}/${records.length}`,
+    `Ice Library — Phase 9 (${player.state}) | Signs: ${signs.length} | Records: ${deliveredCount}/${records.length}`,
     40,
     52
   );

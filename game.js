@@ -598,10 +598,10 @@ function startLevel(levelNum) {
 
     meltingTiles.length = 0;
     meltingTiles.push(
-      { x: 376, y: 175, size: 48, state: "cracking", timer: 1.0, phase: 0 },
-      { x: 210, y: 310, size: 48, state: "solid", timer: 0, phase: 1.2 },
-      { x: 542, y: 310, size: 48, state: "solid", timer: 0, phase: 2.1 },
-      { x: 376, y: 430, size: 48, state: "cracking", timer: 1.5, phase: 0.7 }
+      { x: 376, y: 175, size: 48, state: "cracking", timer: 1.0, phase: 0, meltRate: 1.6, disappearing: true },
+      { x: 210, y: 310, size: 48, state: "solid", timer: 0, phase: 1.2, meltRate: 1.6, disappearing: true },
+      { x: 542, y: 310, size: 48, state: "solid", timer: 0, phase: 2.1, meltRate: 1.6, disappearing: true },
+      { x: 376, y: 430, size: 48, state: "cracking", timer: 1.5, phase: 0.7, meltRate: 1.6, disappearing: true }
     );
 
     // Moving ice blockers
@@ -757,20 +757,29 @@ function update(dt) {
       player.y > tile.y &&
       player.y < tile.y + tile.size;
 
+    const agentOnTile =
+      currentLevel >= 2 &&
+      libraryAgents.some(
+        (a) => a.x > tile.x && a.x < tile.x + tile.size && a.y > tile.y && a.y < tile.y + tile.size
+      );
+
+    const rate = tile.meltRate || 1;
+    const meltedDuration = tile.disappearing ? 8.0 : 5.0;
+
     if (tile.state === "solid") {
-      if (playerOnTile) {
+      if (playerOnTile || agentOnTile) {
         tile.state = "cracking";
         tile.timer = 0;
       }
     } else if (tile.state === "cracking") {
-      tile.timer += dt;
+      tile.timer += dt * rate;
       if (tile.timer >= 3.0) {
         tile.state = "melted";
         tile.timer = 0;
       }
     } else if (tile.state === "melted") {
       tile.timer += dt;
-      if (tile.timer >= 5.0) {
+      if (tile.timer >= meltedDuration) {
         tile.state = "refreezing";
         tile.timer = 0;
       }
@@ -878,6 +887,18 @@ function drawMeltingTiles() {
       ctx.moveTo(tile.x + 24, tile.y + 22);
       ctx.lineTo(tile.x + 18, tile.y + 40);
       ctx.stroke();
+
+      // Warning indicator & countdown bar
+      const pct = Math.max(0, 1 - tile.timer / 3.0);
+      ctx.fillStyle = "rgba(13, 17, 23, 0.75)";
+      ctx.fillRect(tile.x + 6, tile.y + tile.size - 8, tile.size - 12, 4);
+      ctx.fillStyle = "#f85149";
+      ctx.fillRect(tile.x + 6, tile.y + tile.size - 8, (tile.size - 12) * pct, 4);
+
+      ctx.fillStyle = "#f85149";
+      ctx.font = "700 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", tile.x + tile.size / 2, tile.y + 15);
     } else if (tile.state === "melted") {
       ctx.fillStyle = "#06101e";
       ctx.strokeStyle = "#f85149";

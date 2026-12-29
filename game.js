@@ -107,10 +107,77 @@ let timeBonus = 0;
 
 const nextLevelBtn = { x: 310, y: 382, w: 180, h: 40 };
 const menuBtn = { x: 310, y: 432, w: 180, h: 36 };
-const playL1Btn = { x: 260, y: 260, w: 280, h: 44 };
-const playL2Btn = { x: 260, y: 320, w: 280, h: 44 };
+const playL1Btn = { x: 260, y: 235, w: 280, h: 40 };
+const playL2Btn = { x: 260, y: 285, w: 280, h: 40 };
+const instrBtn = { x: 260, y: 340, w: 135, h: 36 };
+const soundBtn = { x: 405, y: 340, w: 135, h: 36 };
+const musicBtn = { x: 330, y: 386, w: 140, h: 34 };
 const victoryParticles = [];
 const movingBlockers = [];
+
+let showInstructions = false;
+let soundEnabled = true;
+let musicEnabled = true;
+let audioCtx = null;
+let musicTimer = null;
+
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      audioCtx = new AudioContextClass();
+    }
+  }
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+  if (musicEnabled && !musicTimer) {
+    startBackgroundMusic();
+  }
+}
+
+function playTone(freq, duration, type = "sine", gainVal = 0.08) {
+  if (!soundEnabled || !audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+function playIceBreakSound() {
+  playTone(140, 0.18, "sawtooth", 0.09);
+  playTone(90, 0.24, "triangle", 0.07);
+}
+
+function playAgentStepSound() {
+  playTone(520 + Math.random() * 80, 0.04, "sine", 0.015);
+}
+
+function startBackgroundMusic() {
+  if (musicTimer || !audioCtx) return;
+  const notes = [261.63, 329.63, 392.0, 493.88, 392.0, 329.63];
+  let idx = 0;
+  musicTimer = setInterval(() => {
+    if (!musicEnabled || !audioCtx || audioCtx.state !== "running") return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(notes[idx % notes.length], audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.025, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.55);
+    idx += 1;
+  }, 600);
+}
 
 // Level 1: One moving library agent patrolling a simple loop
 const libraryAgents = [
@@ -189,9 +256,14 @@ canvas.addEventListener("mousemove", (e) => {
 });
 
 canvas.addEventListener("mousedown", (e) => {
+  initAudio();
   updateMousePosition(e.clientX, e.clientY);
   if (e.button === 0) {
     if (gameState === "menu") {
+      if (showInstructions) {
+        showInstructions = false;
+        return;
+      }
       if (
         mouse.x >= playL1Btn.x &&
         mouse.x <= playL1Btn.x + playL1Btn.w &&
@@ -207,6 +279,27 @@ canvas.addEventListener("mousedown", (e) => {
         mouse.y <= playL2Btn.y + playL2Btn.h
       ) {
         startLevel(2);
+      } else if (
+        mouse.x >= instrBtn.x &&
+        mouse.x <= instrBtn.x + instrBtn.w &&
+        mouse.y >= instrBtn.y &&
+        mouse.y <= instrBtn.y + instrBtn.h
+      ) {
+        showInstructions = true;
+      } else if (
+        mouse.x >= soundBtn.x &&
+        mouse.x <= soundBtn.x + soundBtn.w &&
+        mouse.y >= soundBtn.y &&
+        mouse.y <= soundBtn.y + soundBtn.h
+      ) {
+        soundEnabled = !soundEnabled;
+      } else if (
+        mouse.x >= musicBtn.x &&
+        mouse.x <= musicBtn.x + musicBtn.w &&
+        mouse.y >= musicBtn.y &&
+        mouse.y <= musicBtn.y + musicBtn.h
+      ) {
+        musicEnabled = !musicEnabled;
       }
       return;
     }
@@ -496,7 +589,11 @@ function updateLibraryAgents(dt) {
       resolveCircleRect(agent, blocker);
     }
 
+    const prevAnim = agent.animTime;
     agent.animTime += dt * 8;
+    if (Math.floor(prevAnim / Math.PI) !== Math.floor(agent.animTime / Math.PI)) {
+      playAgentStepSound();
+    }
 
     // Retrieve available records
     if (!agent.carryingRecord) {
@@ -836,6 +933,7 @@ function update(dt) {
       if (tile.timer >= 3.0) {
         tile.state = "melted";
         tile.timer = 0;
+        playIceBreakSound();
       }
     } else if (tile.state === "melted") {
       tile.timer += dt;
@@ -1575,8 +1673,56 @@ function drawMenuScreen() {
   ctx.fillText(
     l2Unlocked ? "Level 2: Melting Library" : "Level 2: Melting Library (Locked)",
     LOGICAL_WIDTH / 2,
-    playL2Btn.y + 28
+    playL2Btn.y + 25
   );
+
+  // Instructions & Sound buttons
+  ctx.fillStyle = "#21262d";
+  ctx.strokeStyle = "#79c0ff";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(instrBtn.x, instrBtn.y, instrBtn.w, instrBtn.h);
+  ctx.strokeRect(instrBtn.x, instrBtn.y, instrBtn.w, instrBtn.h);
+  ctx.fillStyle = "#e6edf3";
+  ctx.font = "600 13px system-ui, sans-serif";
+  ctx.fillText("Instructions", instrBtn.x + instrBtn.w / 2, instrBtn.y + 22);
+
+  ctx.fillStyle = "#21262d";
+  ctx.strokeStyle = soundEnabled ? "#56d4dd" : "#f85149";
+  ctx.fillRect(soundBtn.x, soundBtn.y, soundBtn.w, soundBtn.h);
+  ctx.strokeRect(soundBtn.x, soundBtn.y, soundBtn.w, soundBtn.h);
+  ctx.fillStyle = "#e6edf3";
+  ctx.fillText(`SFX: ${soundEnabled ? "ON" : "OFF"}`, soundBtn.x + soundBtn.w / 2, soundBtn.y + 22);
+
+  ctx.fillStyle = "#21262d";
+  ctx.strokeStyle = musicEnabled ? "#d2a8ff" : "#f85149";
+  ctx.fillRect(musicBtn.x, musicBtn.y, musicBtn.w, musicBtn.h);
+  ctx.strokeRect(musicBtn.x, musicBtn.y, musicBtn.w, musicBtn.h);
+  ctx.fillStyle = "#e6edf3";
+  ctx.fillText(`Music: ${musicEnabled ? "ON" : "OFF"}`, musicBtn.x + musicBtn.w / 2, musicBtn.y + 21);
+
+  if (showInstructions) {
+    ctx.fillStyle = "rgba(13, 17, 23, 0.95)";
+    ctx.strokeStyle = "#56d4dd";
+    ctx.lineWidth = 2;
+    ctx.fillRect(160, 150, 480, 290);
+    ctx.strokeRect(160, 150, 480, 290);
+
+    ctx.fillStyle = "#56d4dd";
+    ctx.font = "700 20px system-ui, sans-serif";
+    ctx.fillText("How to Play", LOGICAL_WIDTH / 2, 190);
+
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "14px system-ui, sans-serif";
+    ctx.fillText("• Move: WASD or Arrow Keys", LOGICAL_WIDTH / 2, 235);
+    ctx.fillText("• Left-Click: Place or Rotate Directional Sign", LOGICAL_WIDTH / 2, 265);
+    ctx.fillText("• Right-Click: Remove Sign (refunds sign pool)", LOGICAL_WIDTH / 2, 295);
+    ctx.fillText("• Goal: Redirect agents to deliver all records", LOGICAL_WIDTH / 2, 325);
+    ctx.fillText("  to Record Rooms before the timer expires!", LOGICAL_WIDTH / 2, 350);
+
+    ctx.fillStyle = "#a5d6ff";
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.fillText("Click anywhere to close", LOGICAL_WIDTH / 2, 410);
+  }
 
   ctx.restore();
 }

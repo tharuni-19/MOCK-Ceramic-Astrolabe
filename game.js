@@ -100,12 +100,15 @@ let currentLevel = 1;
 let currentLevelName = "Frozen Archive";
 let unlockedLevel = 1;
 let timeRemaining = 90; // seconds countdown timer
-let gameState = "playing"; // "playing" | "victory" | "gameover"
+let gameState = "menu"; // "menu" | "playing" | "victory" | "gameover"
 let totalScore = 0;
 let campaignScore = 0;
 let timeBonus = 0;
 
-const nextLevelBtn = { x: 310, y: 390, w: 180, h: 44 };
+const nextLevelBtn = { x: 310, y: 382, w: 180, h: 40 };
+const menuBtn = { x: 310, y: 432, w: 180, h: 36 };
+const playL1Btn = { x: 260, y: 260, w: 280, h: 44 };
+const playL2Btn = { x: 260, y: 320, w: 280, h: 44 };
 const victoryParticles = [];
 const movingBlockers = [];
 
@@ -188,6 +191,26 @@ canvas.addEventListener("mousemove", (e) => {
 canvas.addEventListener("mousedown", (e) => {
   updateMousePosition(e.clientX, e.clientY);
   if (e.button === 0) {
+    if (gameState === "menu") {
+      if (
+        mouse.x >= playL1Btn.x &&
+        mouse.x <= playL1Btn.x + playL1Btn.w &&
+        mouse.y >= playL1Btn.y &&
+        mouse.y <= playL1Btn.y + playL1Btn.h
+      ) {
+        startLevel(1);
+      } else if (
+        unlockedLevel >= 2 &&
+        mouse.x >= playL2Btn.x &&
+        mouse.x <= playL2Btn.x + playL2Btn.w &&
+        mouse.y >= playL2Btn.y &&
+        mouse.y <= playL2Btn.y + playL2Btn.h
+      ) {
+        startLevel(2);
+      }
+      return;
+    }
+
     if (gameState === "victory" || gameState === "gameover") {
       if (
         mouse.x >= nextLevelBtn.x &&
@@ -200,6 +223,13 @@ canvas.addEventListener("mousedown", (e) => {
         } else {
           startLevel(currentLevel >= 2 ? 1 : currentLevel + 1);
         }
+      } else if (
+        mouse.x >= menuBtn.x &&
+        mouse.x <= menuBtn.x + menuBtn.w &&
+        mouse.y >= menuBtn.y &&
+        mouse.y <= menuBtn.y + menuBtn.h
+      ) {
+        gameState = "menu";
       }
       return;
     }
@@ -700,6 +730,10 @@ function startLevel(levelNum) {
  */
 function update(dt) {
   elapsedTime += dt;
+
+  if (gameState === "menu" || gameState === "gameover") {
+    return;
+  }
 
   if (gameState === "victory") {
     for (const p of victoryParticles) {
@@ -1473,7 +1507,76 @@ function drawVictoryScreen() {
       : currentLevel >= 2
       ? "Play Again"
       : "Next Level →";
-  ctx.fillText(btnLabel, LOGICAL_WIDTH / 2, nextLevelBtn.y + 28);
+  ctx.fillText(btnLabel, LOGICAL_WIDTH / 2, nextLevelBtn.y + 26);
+
+  // Main Menu button
+  const menuHover =
+    mouse.x >= menuBtn.x &&
+    mouse.x <= menuBtn.x + menuBtn.w &&
+    mouse.y >= menuBtn.y &&
+    mouse.y <= menuBtn.y + menuBtn.h;
+  ctx.fillStyle = menuHover ? "#30363d" : "#21262d";
+  ctx.strokeStyle = "#8b949e";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(menuBtn.x, menuBtn.y, menuBtn.w, menuBtn.h);
+  ctx.strokeRect(menuBtn.x, menuBtn.y, menuBtn.w, menuBtn.h);
+
+  ctx.fillStyle = "#e6edf3";
+  ctx.font = "600 14px system-ui, sans-serif";
+  ctx.fillText("Main Menu", LOGICAL_WIDTH / 2, menuBtn.y + 23);
+
+  ctx.restore();
+}
+
+function drawMenuScreen() {
+  if (gameState !== "menu") return;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(13, 17, 23, 0.85)";
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#79c0ff";
+  ctx.font = "700 32px system-ui, sans-serif";
+  ctx.fillText("Ice Library", LOGICAL_WIDTH / 2, 170);
+
+  ctx.fillStyle = "#a5d6ff";
+  ctx.font = "15px system-ui, sans-serif";
+  ctx.fillText("Redirect library agents to deliver records before the ice melts", LOGICAL_WIDTH / 2, 205);
+
+  // Level 1 button
+  const h1 =
+    mouse.x >= playL1Btn.x &&
+    mouse.x <= playL1Btn.x + playL1Btn.w &&
+    mouse.y >= playL1Btn.y &&
+    mouse.y <= playL1Btn.y + playL1Btn.h;
+  ctx.fillStyle = h1 ? "#388bfd" : "#1f6feb";
+  ctx.strokeStyle = "#a5d6ff";
+  ctx.lineWidth = 2;
+  ctx.fillRect(playL1Btn.x, playL1Btn.y, playL1Btn.w, playL1Btn.h);
+  ctx.strokeRect(playL1Btn.x, playL1Btn.y, playL1Btn.w, playL1Btn.h);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 16px system-ui, sans-serif";
+  ctx.fillText("Level 1: Frozen Archive", LOGICAL_WIDTH / 2, playL1Btn.y + 28);
+
+  // Level 2 button
+  const l2Unlocked = unlockedLevel >= 2;
+  const h2 =
+    l2Unlocked &&
+    mouse.x >= playL2Btn.x &&
+    mouse.x <= playL2Btn.x + playL2Btn.w &&
+    mouse.y >= playL2Btn.y &&
+    mouse.y <= playL2Btn.y + playL2Btn.h;
+  ctx.fillStyle = l2Unlocked ? (h2 ? "#388bfd" : "#1f6feb") : "#21262d";
+  ctx.strokeStyle = l2Unlocked ? "#a5d6ff" : "#30363d";
+  ctx.fillRect(playL2Btn.x, playL2Btn.y, playL2Btn.w, playL2Btn.h);
+  ctx.strokeRect(playL2Btn.x, playL2Btn.y, playL2Btn.w, playL2Btn.h);
+  ctx.fillStyle = l2Unlocked ? "#ffffff" : "#8b949e";
+  ctx.fillText(
+    l2Unlocked ? "Level 2: Melting Library" : "Level 2: Melting Library (Locked)",
+    LOGICAL_WIDTH / 2,
+    playL2Btn.y + 28
+  );
 
   ctx.restore();
 }
@@ -1499,6 +1602,7 @@ function render() {
   drawSnow();
   drawHUD();
   drawVictoryScreen();
+  drawMenuScreen();
 }
 
 /**

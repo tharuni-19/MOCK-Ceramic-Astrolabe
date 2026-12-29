@@ -100,8 +100,9 @@ let currentLevel = 1;
 let currentLevelName = "Frozen Archive";
 let unlockedLevel = 1;
 let timeRemaining = 90; // seconds countdown timer
-let gameState = "playing"; // "playing" | "victory"
+let gameState = "playing"; // "playing" | "victory" | "gameover"
 let totalScore = 0;
+let campaignScore = 0;
 let timeBonus = 0;
 
 const nextLevelBtn = { x: 310, y: 390, w: 180, h: 44 };
@@ -169,7 +170,10 @@ window.addEventListener("keydown", (e) => {
     player.pulse = 1;
   }
   if (e.code === "Enter" && gameState === "victory") {
-    startLevel(currentLevel + 1);
+    startLevel(currentLevel >= 2 ? 1 : currentLevel + 1);
+  }
+  if (e.code === "Enter" && gameState === "gameover") {
+    startLevel(currentLevel);
   }
 });
 
@@ -184,14 +188,18 @@ canvas.addEventListener("mousemove", (e) => {
 canvas.addEventListener("mousedown", (e) => {
   updateMousePosition(e.clientX, e.clientY);
   if (e.button === 0) {
-    if (gameState === "victory") {
+    if (gameState === "victory" || gameState === "gameover") {
       if (
         mouse.x >= nextLevelBtn.x &&
         mouse.x <= nextLevelBtn.x + nextLevelBtn.w &&
         mouse.y >= nextLevelBtn.y &&
         mouse.y <= nextLevelBtn.y + nextLevelBtn.h
       ) {
-        startLevel(currentLevel + 1);
+        if (gameState === "gameover") {
+          startLevel(currentLevel);
+        } else {
+          startLevel(currentLevel >= 2 ? 1 : currentLevel + 1);
+        }
       }
       return;
     }
@@ -489,9 +497,10 @@ function updateLibraryAgents(dt) {
 
 function triggerVictory() {
   gameState = "victory";
-  unlockedLevel = Math.max(unlockedLevel, currentLevel + 1);
+  unlockedLevel = Math.max(unlockedLevel, Math.min(2, currentLevel + 1));
   timeBonus = Math.floor(timeRemaining) * 10;
   totalScore = deliveredCount * 100 + timeBonus;
+  campaignScore = currentLevel === 1 ? totalScore : campaignScore + totalScore;
 
   victoryParticles.length = 0;
   const colors = ["#56d4dd", "#d2a8ff", "#79c0ff", "#e3b341", "#f78166"];
@@ -704,6 +713,10 @@ function update(dt) {
 
   if (timeRemaining > 0 && deliveredCount < records.length) {
     timeRemaining = Math.max(0, timeRemaining - dt);
+  }
+  if (timeRemaining <= 0 && deliveredCount < records.length) {
+    gameState = "gameover";
+    return;
   }
 
   let dx = 0;
@@ -1364,54 +1377,82 @@ function drawHUD() {
 }
 
 function drawVictoryScreen() {
-  if (gameState !== "victory") return;
+  if (gameState !== "victory" && gameState !== "gameover") return;
 
   ctx.save();
   ctx.fillStyle = "rgba(13, 17, 23, 0.78)";
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  // Victory particles
-  for (const p of victoryParticles) {
-    if (p.life <= 0) continue;
-    ctx.globalAlpha = Math.min(1, p.life);
-    ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fill();
+  if (gameState === "victory") {
+    for (const p of victoryParticles) {
+      if (p.life <= 0) continue;
+      ctx.globalAlpha = Math.min(1, p.life);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
 
-  // Score card
-  const cardX = 220;
+  // Score / Status card
+  const cardX = 210;
   const cardY = 140;
-  const cardW = 360;
+  const cardW = 380;
   const cardH = 320;
 
   ctx.fillStyle = "#161b22";
-  ctx.strokeStyle = "#56d4dd";
+  ctx.strokeStyle = gameState === "gameover" ? "#f85149" : "#56d4dd";
   ctx.lineWidth = 2.5;
   ctx.fillRect(cardX, cardY, cardW, cardH);
   ctx.strokeRect(cardX, cardY, cardW, cardH);
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#56d4dd";
-  ctx.font = "700 24px system-ui, sans-serif";
-  ctx.fillText(`Level ${currentLevel} Complete!`, LOGICAL_WIDTH / 2, 185);
+  if (gameState === "gameover") {
+    ctx.fillStyle = "#f85149";
+    ctx.font = "700 24px system-ui, sans-serif";
+    ctx.fillText("Time's Up!", LOGICAL_WIDTH / 2, 195);
 
-  ctx.fillStyle = "#e3b341";
-  ctx.font = "600 14px system-ui, sans-serif";
-  ctx.fillText(`Level ${unlockedLevel} Unlocked!`, LOGICAL_WIDTH / 2, 215);
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "15px system-ui, sans-serif";
+    ctx.fillText(
+      `Delivered ${deliveredCount}/${records.length} records in ${currentLevelName}.`,
+      LOGICAL_WIDTH / 2,
+      250
+    );
+  } else {
+    const isFinal = currentLevel >= 2;
+    ctx.fillStyle = "#56d4dd";
+    ctx.font = "700 22px system-ui, sans-serif";
+    ctx.fillText(
+      isFinal ? "All Levels Complete!" : `Level ${currentLevel} Complete!`,
+      LOGICAL_WIDTH / 2,
+      185
+    );
 
-  ctx.fillStyle = "#e6edf3";
-  ctx.font = "15px system-ui, sans-serif";
-  ctx.fillText(`Records Delivered: ${deliveredCount}/${records.length} (+${deliveredCount * 100})`, LOGICAL_WIDTH / 2, 260);
-  ctx.fillText(`Time Bonus: +${timeBonus}`, LOGICAL_WIDTH / 2, 290);
+    ctx.fillStyle = "#e3b341";
+    ctx.font = "600 14px system-ui, sans-serif";
+    ctx.fillText(
+      isFinal ? `Campaign Score: ${campaignScore}` : `Level ${unlockedLevel} Unlocked!`,
+      LOGICAL_WIDTH / 2,
+      215
+    );
 
-  ctx.fillStyle = "#79c0ff";
-  ctx.font = "700 20px system-ui, sans-serif";
-  ctx.fillText(`Total Score: ${totalScore}`, LOGICAL_WIDTH / 2, 335);
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "15px system-ui, sans-serif";
+    ctx.fillText(
+      `Records Delivered: ${deliveredCount}/${records.length} (+${deliveredCount * 100})`,
+      LOGICAL_WIDTH / 2,
+      260
+    );
+    ctx.fillText(`Time Bonus: +${timeBonus}`, LOGICAL_WIDTH / 2, 290);
 
-  // Next Level button
+    ctx.fillStyle = "#79c0ff";
+    ctx.font = "700 20px system-ui, sans-serif";
+    ctx.fillText(`Level Score: ${totalScore}`, LOGICAL_WIDTH / 2, 335);
+  }
+
+  // Action button
   const hovering =
     mouse.x >= nextLevelBtn.x &&
     mouse.x <= nextLevelBtn.x + nextLevelBtn.w &&
@@ -1426,7 +1467,13 @@ function drawVictoryScreen() {
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "600 16px system-ui, sans-serif";
-  ctx.fillText("Next Level →", LOGICAL_WIDTH / 2, nextLevelBtn.y + 28);
+  const btnLabel =
+    gameState === "gameover"
+      ? "Retry Level"
+      : currentLevel >= 2
+      ? "Play Again"
+      : "Next Level →";
+  ctx.fillText(btnLabel, LOGICAL_WIDTH / 2, nextLevelBtn.y + 28);
 
   ctx.restore();
 }

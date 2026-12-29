@@ -392,9 +392,12 @@ function findClearAngle(x, y, desiredAngle, radius) {
  */
 function updateLibraryAgents(dt) {
   for (const agent of libraryAgents) {
-    // Check if agent is over a temporary directional sign (supports chaining)
+    // Check if agent is over a temporary directional sign (or near one while blocked)
+    const signDetectRadius = agent.isBlocked
+      ? SIGN_RADIUS + agent.radius + 18
+      : SIGN_RADIUS + agent.radius * 0.5;
     for (const sign of signs) {
-      if (Math.hypot(agent.x - sign.x, agent.y - sign.y) <= SIGN_RADIUS + agent.radius * 0.5) {
+      if (Math.hypot(agent.x - sign.x, agent.y - sign.y) <= signDetectRadius) {
         const dir = SIGN_DIRECTIONS[sign.dirIndex];
         agent.overrideDir = dir;
         agent.overrideTimer = 2.0;
@@ -418,7 +421,12 @@ function updateLibraryAgents(dt) {
       desiredAngle = Math.atan2(dy, dx);
     }
 
-    // Avoid blocked paths (walls & bookshelves)
+    // Detect if desired route is temporarily blocked by a moving blocker or obstacle
+    const probeX = agent.x + Math.cos(desiredAngle) * (agent.radius + 18);
+    const probeY = agent.y + Math.sin(desiredAngle) * (agent.radius + 18);
+    agent.isBlocked = isPositionBlocked(probeX, probeY, agent.radius);
+
+    // Avoid blocked paths (moving blockers, walls & bookshelves)
     const steeredAngle = findClearAngle(agent.x, agent.y, desiredAngle, agent.radius);
     const diff = normalizeAngle(steeredAngle - agent.angle);
     agent.angle += diff * Math.min(1, agent.turnSpeed * dt);
@@ -892,6 +900,13 @@ function drawMeltingTiles() {
       ctx.strokeRect(tile.x, tile.y, tile.size, tile.size);
     }
     ctx.restore();
+
+    if (agent.isBlocked) {
+      ctx.fillStyle = "#f85149";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", agent.x, agent.y - agent.radius - 6);
+    }
   }
 }
 
@@ -912,6 +927,13 @@ function drawMovingBlockers() {
     ctx.lineTo(b.x + b.w - 4, b.y + 4);
     ctx.stroke();
     ctx.restore();
+
+    if (agent.isBlocked) {
+      ctx.fillStyle = "#f85149";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", agent.x, agent.y - agent.radius - 6);
+    }
   }
 }
 
@@ -1053,6 +1075,13 @@ function drawRecords() {
     ctx.fill();
 
     ctx.restore();
+
+    if (agent.isBlocked) {
+      ctx.fillStyle = "#f85149";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", agent.x, agent.y - agent.radius - 6);
+    }
   }
 }
 
@@ -1098,6 +1127,13 @@ function drawSigns() {
     ctx.fill();
 
     ctx.restore();
+
+    if (agent.isBlocked) {
+      ctx.fillStyle = "#f85149";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", agent.x, agent.y - agent.radius - 6);
+    }
   }
 }
 
@@ -1152,6 +1188,13 @@ function drawLibraryAgents() {
     ctx.fill();
 
     ctx.restore();
+
+    if (agent.isBlocked) {
+      ctx.fillStyle = "#f85149";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", agent.x, agent.y - agent.radius - 6);
+    }
   }
 }
 
